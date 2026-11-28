@@ -69,9 +69,9 @@ namespace Trias.Native
         void ReadFire(float now)
         {
             string key = own[9].Text ?? "pulse";
-            bool click = Input.GetMouseButtonDown(0);
+            bool click = Input.GetMouseButtonDown(0) || drillClick;
             bool alt = HasAlternate(key) && own[15].Int < 0 && own[16].Int < 0 &&
-                (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.F));
+                (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.F) || drillAlt);
             if (!predictedFire)
             {
                 if (click || alt)
@@ -83,7 +83,7 @@ namespace Trias.Native
             }
 
             bool automatic = key == "pulse" || key == "arc";
-            if (!click && !alt && !(automatic && (Input.GetMouseButton(0) || sweepTrigger))) return;
+            if (!click && !alt && !(automatic && (Input.GetMouseButton(0) || sweepTrigger || drillClick))) return;
             if (requestedWeapon != null || (queuedButtons & (1 << 9 | 1 << 4)) != 0 ||
                 (own[2].Int & 64) != 0 || now < reloadPreviewUntil || now < nextLocalShot || now < echoAwaitUntil) return;
             var profile = fireProfiles[key];
@@ -114,6 +114,7 @@ namespace Trias.Native
             float interval = alt ? profile.AltInterval : profile.Interval;
             nextLocalShot = now + Mathf.Ceil(interval / Motor.Tick) * Motor.Tick;
             PlayLocalShot(key, alt);
+            CombatEvent(now, "fire", "-", id, alt ? "alt" : "primary");
             localFeedbackFrame = Time.frameCount;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             inputFeedbackMs = (float)((Time.realtimeSinceStartupAsDouble - inputStamp) * 1000);

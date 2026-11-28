@@ -72,6 +72,8 @@ namespace Trias.Native
         Transform grip;
         string identity, mode, room, weaponName, requestedWeapon;
         float sendAt, pingAt, pingSent, joinedAt, lastPacket, yaw, pitch, tension, hurt, hit, toastUntil;
+        // Critical-hit marker (server headshot flag) and the time of our last elimination made with an echo shot.
+        float criticalMark, echoKillAt = -1;
         int sequence, queuedButtons, lastTick, latency, pingId;
         bool captured, scoreboard;
         string status, toast, spectator, killer;
@@ -948,6 +950,13 @@ namespace Trias.Native
                     Material casualtyPaint = body["hordeType"].Text == null ? world.TeamLight[body["team"].Int] : world.Hostile;
                     bool mine = evt["victimId"].Text == identity;
                     bool environment = key == "fall" || key == "plasma";
+                    // Elimination at the kill itself, before the body falls (it used to wait ~0.9 s for the body to settle).
+                    bool killedByUs = evt["attackerId"].Text == identity;
+                    if (!mine && key != "fall" && (own[6].Int > 0 || SpectatorTeam(body["team"].Int) && body["hordeType"].Text == null))
+                    {
+                        effects.Collapse(spot, casualtyTint, killedByUs, killedByUs && now - echoKillAt < .25f, visualEffects);
+                        if (killedByUs) CombatEvent(now, "collapse-fx", evt["victim"].Text, 0, now - echoKillAt < .25f ? "echo" : "");
+                    }
                     if (key != "fall" && (own[6].Int > 0 || mine || SpectatorTeam(body["team"].Int) && body["hordeType"].Text == null))
                     {
                         var corpse = new FallenPilot(world,body,casualtyPaint,casualtyTint,mine);
@@ -975,8 +984,16 @@ namespace Trias.Native
                     break;
             }
             int feedback = -1;
+            bool critical = false;
             if (evt["hits"].Items != null) foreach (var strike in evt["hits"].Items)
             {
+                if (local && strike["headshot"].Bool) critical = true;
+                if (local && strike["eliminated"].Bool && evt["echo"].Int > 0) echoKillAt = now;
+                // Shield depletion shows where it happened, on the struck pilot (not on our own camera).
+                if (strike["shieldBreak"].Bool && strike["id"].Text != identity && strike["id"].Text != null && evt["from"].Count == 3 &&
+                    pilots.TryGetValue(strike["id"].Text, out var shattered) && shattered.Root.gameObject.activeSelf)
+                    effects.ShieldFracture(shattered.Position + Vector3.up * 1.15f, At(evt["from"]), Shield, local, visualEffects);
+                if (local) NoteCombatHit(strike, type, evt["echo"].Int > 0, now);
                 if (local)
                     feedback = Mathf.Max(feedback, strike["eliminated"].Bool ? 3 : strike["shieldBreak"].Bool ? 2 : strike["absorbed"].Int > 0 ? 1 : 0);
                 if (strike["id"].Text == identity && evt["from"].Count == 3)
@@ -997,7 +1014,8 @@ namespace Trias.Native
             }
             if (feedback >= 0)
             {
-                if (hit < .62f || feedback > confirmStyle || feedback >= 2) effects.Confirm(feedback == 1, feedback == 3, feedback == 2);
+                if (hit < .62f || feedback > confirmStyle || feedback >= 2 || critical) effects.Confirm(feedback == 1, feedback == 3, feedback == 2, critical);
+                if (critical) criticalMark = 1;
                 confirmStyle = Mathf.Max(hit > .65f ? confirmStyle : 0, feedback);
                 hit = 1;
             }
@@ -1042,6 +1060,7 @@ namespace Trias.Native
                 if (body.Root.gameObject.activeSelf != visible) body.Root.gameObject.SetActive(visible);
                 if (!body.Step(world,dt)) continue;
                 if (visible) effects.Elimination(body.Landing,body.Tint,visualEffects);
+                NoteEliminationEffect(Time.unscaledTime - body.Born);
                 Destroy(body.Root.gameObject);
                 fallen.RemoveAt(index);
             }
@@ -1058,6 +1077,7 @@ namespace Trias.Native
             tension = Mathf.MoveTowards(tension, 0, dt * 6.7f);
             hurt = Mathf.MoveTowards(hurt, 0, dt * 3.2f);
             hit = Mathf.MoveTowards(hit, 0, dt * 5.7f);
+            criticalMark = Mathf.MoveTowards(criticalMark, 0, dt * 4.2f);
             visor.DamagePulse = hurt;
             visor.DamageColor = damageTint;
             coreFlash = Mathf.MoveTowards(coreFlash, 0, dt * 2.85f);

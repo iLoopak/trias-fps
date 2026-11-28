@@ -459,3 +459,43 @@ Přejímka v nativní macOS verzi při 1280 × 720 ověřila všech 135 aktivní
 - Build se spouští v okně: `BuildTrias.Build` nastavuje `PlayerSettings.fullScreenMode = Windowed` (1440 × 810, měnitelná velikost; `fullscreenMode: 1` v ProjectSettings build přepíše). Běžné spuštění tak dostane nejhůř změřený režim. Na tomto stroji drží PlayerPrefs (`Screenmanager`, `com.TRIAS.TRIAS`) navíc okno 1600 × 900 z dřívějších playtestů. Výchozí fullscreen bez rámečku a volba režimu v menu jsou rozhodnutí o produktu; tato vlna je jen měří, nic nemění.
 - Prezentace vozidel (viz výše) potřebuje vlastní změnu a nové měření.
 - Monitor (odezva, overdrive), 120 Hz ProMotion, VRR, Windows a exkluzivní fullscreen na Windows nikdo neměřil. Vestavěný displej M2 má pevných 60 Hz. Pohodlí a dojem plynulosti potvrdí jen hráč.
+
+**Osmnáctá vlna (bojová odezva: zásah, štít, eliminace, zvuk).** Důkazy jsou v `output/combat-satisfaction/` (`report.md`, `combat.csv` každého běhu, záznamy mixu `mix.wav`, snímky `burst/` a kontaktní archy `sheets/` ve tvaru před (`base-1`) a po (`after-3`)). Měřilo se ve vývojovém přehrávači proti Game Feel Labu: štítový, kinetický a pohyblivý terč, pravidla a události ze serveru. Sweep `combat-run.sh` zkouší každou zbraň primárně i alternativně, Lance míří jednou na hlavu a každá zbraň jednou vystřelí z ozvěny. Běhy se střídaly (base-1, after-1, base-2, after-2, after-3). Nikdo zatím nehrál ani neposlouchal; pocit, rozpoznání a vyváženost zvuku zůstávají na playtest.
+- **Audit (výchozí stav, z kódu a běhů):**
+  - Každá zbraň měla na těle stejný zásah, jen jinou barvu a počet částic. Zvuk dopadu zbraně (`<zbraň>-impact`) hrál jen na zdi.
+  - Vyčerpání štítu nemělo u zasaženého pilota žádnou událost, jen zvuk a oblouky v zaměřovači střelce. Archy ukazují stejné jiskry před i po zlomu.
+  - Server posílá `headshot` a násobí poškození 1,5×, klient ho ale vůbec nečetl.
+  - Eliminace: v okamžiku zabití se tělo jen převrhne a fázový rozpad hrál až po dosednutí, v mediánu 900 ms po události (875–1033 ms, 13 eliminací).
+  - Hlas potvrzení (jediný zdroj s prioritami) zahodil 18 ze 105 a 15 z 98 zvuků (≈ 16 %), nejvíc při rychlé palbě Arc.
+  - Rift obarvil všechno do 8,8 m purpurovou na ≈ 0,2 s (výbuch 7,3, ústí 5,6 v jednom sdíleném světle) a zploštil siluety.
+- **Změny (prezentace, autoritativní pravidla beze změny):**
+  - Zásahy na tělo podle zbraně a podle druhu konce ze serveru (`pilot`/`shield`, žádná predikce):
+    - Pulse: jeden těsný kroužek na úder, u trojitého pulzu tři.
+    - Scatter: jedna těžká tlaková deska za celou salvu, odtlačená po směru střely.
+    - Lance: jehla protne cíl na 90 ms a kroužek se sevře do bodu (zmenšen po první iteraci, viz níže).
+    - Arc: malé destičky pokaždé v jiném úhlu.
+    - Rift: skořepina destiček se zhroutí do bodu a po podlaze se rozběhne prstenec. Světlo Riftu má 3,0/3,6 místo 7,3, ústí 2,8/3,4 místo 5,6/6,4.
+    - Štít má navíc modré keramické destičky, zdraví teplou barvu. Zvuk dopadu zbraně zní prostorově u cíle.
+  - Zlom štítu (`ShieldFracture`): u zasaženého pilota se oddělí dvě skořepiny destiček, jedna odtlačená od střelce a jedna zvednutá a pootočená. K tomu krátké modré světlo a pro ostatní hráče prostorový zvuk zlomu. Je to jen tam, kde už teď barva zásahu ukazuje, že štít padl, takže to nepřidává skrytou informaci.
+  - Kritický zásah (`headshot` ze serveru): svislá jehla přes značku zásahu a vysoký akcent 2,6/3,9 kHz na vlastním hlasu.
+  - Eliminace v okamžiku zabití (`Collapse`): tři vrstvy destiček se rozestoupí ve výšce těla a jádro krátce blikne. Eliminace výstřelem z ozvěny přidá sevření fázové skořepiny a zvuk ozvěny. Po dosednutí těla zůstane jen otisk frakce (`Elimination`).
+  - Zvuk: zásahy (tiky) sdílí jeden hlas a slučují se jen v rámci 40 ms (jedna salva). Zlom štítu a eliminace mají vlastní hlas a na 0,22 s ztiší cizí výstřely a podklad arény o ≈ 4 dB.
+- **Výsledek (3 běhy po, 2 před):**
+  - Eliminace je vidět hned při události (16/16, 14/14 a 15/15). Otisk po dosednutí přichází dál po ≈ 900 ms.
+  - Zahozené zvuky potvrzení klesly z ≈ 16 % na 4–6 % (7 ze 112, 4 ze 114, 5 ze 118).
+  - Kritické zásahy jsou vidět i slyšet: 3–4 za běh, akcent je nad 4 kHz o 29 dB nad tím, co právě hraje.
+  - Zlom štítu je u cíle vidět v archu `after-3-scatter-shield-break`. Při každém zabití výstřelem z ozvěny (7 ze 7) se ukázala její varianta.
+  - Zásah na tělo se v mixu zvedá o 4–7 dB (předtím 4–6 dB). Při automatické palbě je v okně před ním předchozí tik a výstřel. Tik už je vysoký (těžiště 9,7 kHz proti 2,2–3,6 kHz výstřelů), takže jeho zvuk se neměnil.
+  - Snímkování: vsync medián 16,67 ms. p95 17,35–17,64 ms po a 17,39–17,42 ms před, GPU mediány kolísají 4,7–8,0 ms mezi běhy stejného buildu. Rozdíl nejde odlišit od šumu. Efekty používají existující pooly (16 prstenců, 24 stop a 20 prostorových hlasů, vrchol 8).
+  - Živý zápas s boty (release, Relay, sweep): žádná výjimka, `local_judder` 11,2 %, zaměřovač 0,0 px.
+- **Iterace a zamítnuté:**
+  - Kroužek Lance měl nejdřív 0,34 m (alt 0,46) a orámoval celý trup. Zmenšen na 0,22/0,30, takže teď rámuje bod zásahu.
+  - Rift po změně dál zabarví samotný cíl na ≈ 5 snímků (částice `rift`). Okolí už nezaplavuje; další snížení je otevřené.
+  - Zvuk tiku se neměnil: širokopásmový „lift“ podceňuje vysoké přechodové zvuky a v pásmu nad 4 kHz je tik zřetelný.
+- **Nástroje:** vývojový build (`TRIAS_NATIVE_DEVELOPMENT=1`), `-trias-lab`, `-trias-combat-drill`, `-trias-combat-burst` a `-trias-audio` (nahrávka mixu). V `tools/playtest` přibyly `combat-run.sh`, `combat-report.py` (výsledky ze serveru podle zbraní, zpoždění eliminace, zahozené zvuky a lift každého druhu události v mixu) a `combat-sheet.sh`.
+
+**Zbývající slabiny a playtest.**
+- Zatím jen měřeno, bez lidí: jestli zásahy, zlom štítu a eliminace působí uspokojivě, jestli jdou zásahy zbraní poznat naslepo, vyváženost zvuku poslechem a čitelnost modré proti teplé barvě (barvoslepost).
+- Reakce soupeře je dál jen pokrčení (sklon 3,2° nebo 7° při zlomu) bez směru zásahu. Rift dál přebarvuje cíl.
+- Smrt (jméno, zbraň, směr, záběr 1,85 s) se v této vlně neměnila. Momentum Chain také ne, ten jen přidává variantu eliminace z ozvěny.
+- Jmenovka pilota bez podkladu se na kinetickém terči kryje s nápisem prostředí („PHASE / TRANSFER“).

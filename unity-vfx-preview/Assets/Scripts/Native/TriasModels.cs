@@ -327,6 +327,7 @@ namespace Trias.Native
         internal readonly bool Visible;
         internal Vector3 Landing => feet;
         internal readonly bool Local,HordeEnemy;
+        internal readonly float Born = Time.unscaledTime;
         internal readonly int Team;
         Vector3 feet, velocity;
         readonly float yaw;

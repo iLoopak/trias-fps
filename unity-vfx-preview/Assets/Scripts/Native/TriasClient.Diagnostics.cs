@@ -90,6 +90,7 @@ namespace Trias.Native
                 else if (args[i] == "-trias-quit-after" && float.TryParse(args[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var s)) quitAfter = s;
             }
             InitViewDiagnostics(args);
+            InitCombatLab(args);
             if (Array.IndexOf(args, "-trias-uncapped") >= 0) uncapped = true;
             if (Array.IndexOf(args, "-trias-no-capture") >= 0) capturePath = null;
             if (Array.IndexOf(args, "-trias-autopilot") >= 0) autopilot = true;
@@ -109,7 +110,7 @@ namespace Trias.Native
 
         void UpdateDiagnostics(float now)
         {
-            if (quitAfter > 0 && now > quitAfter) { FlushFrames(now); FlushFrameTrace(); Application.Quit(); return; }
+            if (quitAfter > 0 && now > quitAfter) { FlushFrames(now); FlushFrameTrace(); FinishCombatLab(); Application.Quit(); return; }
             // Re-applied every frame because the client's own settings may restore vsync after loading.
             if (uncapped) { QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1; }
             // Playtest-only shadow overrides for GPU cost comparisons (re-applied: arenas set their own).
@@ -119,6 +120,8 @@ namespace Trias.Native
             ApplyFrameTarget();
             if (cleanView) visor.Intensity = 0;
             DriveSweep(now, Time.unscaledDeltaTime);
+            UpdateCombatLab(now);
+            if (audioPath != null) AudioTap.Attach(FindAnyObjectByType<AudioListener>());
             UpdateBurst(now);
             if (world == null || own == null) { frameSamples.Clear(); nextFrameReport = now + 10; nextCapture = now + 6; return; }
             if (frameLogPath != null)
@@ -310,6 +313,7 @@ namespace Trias.Native
             corrections1cm = corrections10cm = graceJumps = coyoteJumps = graceDodges = 0;
             correctionMax = 0;
             FlushViewDiagnostics();
+            FlushCombatLog();
             File.AppendAllText(frameLogPath, "  alloc_kb_per_s " + string.Join(" ", parts) + "\n");
             parts.Clear();
             foreach (var pair in slowestBy) parts.Add(string.Format(CultureInfo.InvariantCulture, "{0}={1:F1}", pair.Key, pair.Value));

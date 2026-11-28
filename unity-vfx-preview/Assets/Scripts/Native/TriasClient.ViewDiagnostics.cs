@@ -329,10 +329,10 @@ namespace Trias.Native
             if (local < 1.6f || local > 2.4f) return;
             burstTaken.Add(sweepPhase);
             burstName = sweepPhase;
-            StartCoroutine(Burst());
+            StartCoroutine(Burst(burstPath, 1));
         }
 
-        System.Collections.IEnumerator Burst()
+        System.Collections.IEnumerator Burst(string folder, int stride)
         {
             int width = Mathf.Min(Screen.width, 960), height = Mathf.Min(Screen.height, 540);
             if (burstFrames == null)
@@ -343,7 +343,7 @@ namespace Trias.Native
             var region = new Rect((Screen.width - width) / 2, (Screen.height - height) / 2, width, height);
             for (burstIndex = 0; burstIndex < burstFrames.Length; burstIndex++)
             {
-                yield return new WaitForEndOfFrame();
+                for (int wait = 0; wait < stride; wait++) yield return new WaitForEndOfFrame();
                 burstFrames[burstIndex].ReadPixels(region, 0, 0, false);
                 burstDt[burstIndex] = Time.unscaledDeltaTime * 1000;
             }
@@ -352,10 +352,10 @@ namespace Trias.Native
             for (int i = 0; i < burstFrames.Length; i++)
             {
                 burstFrames[i].Apply(false);
-                File.WriteAllBytes(Path.Combine(burstPath, $"{world.Spec.id}-{burstName}-{i}.png"), burstFrames[i].EncodeToPNG());
+                File.WriteAllBytes(Path.Combine(folder, $"{world.Spec.id}-{burstName}-{i}.png"), burstFrames[i].EncodeToPNG());
                 notes.Add(string.Format(CultureInfo.InvariantCulture, "{0} dt_ms={1:F1} reticle_dx={2:F1} reticle_dy={3:F1}", i, burstDt[i], burstReticle[i].x, burstReticle[i].y));
             }
-            File.WriteAllLines(Path.Combine(burstPath, $"{world.Spec.id}-{burstName}.txt"), notes);
+            File.WriteAllLines(Path.Combine(folder, $"{world.Spec.id}-{burstName}.txt"), notes);
         }
     }
 }

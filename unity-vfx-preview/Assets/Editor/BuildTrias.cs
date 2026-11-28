@@ -92,6 +92,8 @@ namespace Trias.Preview
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
                 scenes = new[] { Scene, BuildRelay.Scene }, target = target, locationPathName = output,
+                // TRIAS_NATIVE_DEVELOPMENT=1 builds a development player (Game Feel Lab, combat lab); never for release.
+                options = Environment.GetEnvironmentVariable("TRIAS_NATIVE_DEVELOPMENT") == "1" ? BuildOptions.Development : BuildOptions.None,
             });
             if (report.summary.result != BuildResult.Succeeded)
                 throw new InvalidOperationException("TRIAS build failed: " + report.summary.result);

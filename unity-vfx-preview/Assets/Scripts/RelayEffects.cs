@@ -36,9 +36,10 @@ namespace Trias.Preview
         float pulseLevel, flashAt;
         AudioSource speaker;
         AudioSource boots;
-        AudioSource telemetry;
-        float telemetryUntil;
+        AudioSource telemetry, combatEvent, accent;
+        float telemetryUntil, eventUntil, duckUntil;
         int telemetryRank;
+        AudioClip critical;
         readonly AudioSource[] firingVoices = new AudioSource[4];
         int firingVoice;
         AudioSource atmosphere, radioVoice, menuMusic;
@@ -90,6 +91,13 @@ namespace Trias.Preview
             telemetry = gameObject.AddComponent<AudioSource>();
             telemetry.playOnAwake = false;
             telemetry.priority = 24;
+            // Shield breaks and eliminations get their own voice so a tick never cuts them and they never cut a tick.
+            combatEvent = gameObject.AddComponent<AudioSource>();
+            combatEvent.playOnAwake = false;
+            combatEvent.priority = 20;
+            accent = gameObject.AddComponent<AudioSource>();
+            accent.playOnAwake = false;
+            accent.priority = 22;
             radioVoice = gameObject.AddComponent<AudioSource>();
             radioVoice.playOnAwake = false;
             radioVoice.spatialBlend = 0;
@@ -178,6 +186,7 @@ namespace Trias.Preview
             BuildArsenalAudio();
             nearMissCue = Sfx("near-miss", MatchSound.NearMiss());
             shieldReturnCue = EffectPreview.Cue("Shield online", 430, 890, .19f, 84);
+            critical = Sfx("hit-critical", MatchSound.Accent("Critical alignment", .11f, 2600));
             for (int i = 0; i < traces.Length; i++)
             {
                 var trace = new GameObject("Pulse trace", typeof(LineRenderer)).GetComponent<LineRenderer>();
@@ -214,6 +223,9 @@ namespace Trias.Preview
                 if (voiceIsReport[i] && voices[i].isPlaying) reports++;
             float target = Mathf.Min(1, 2.4f / Mathf.Sqrt(Mathf.Max(1, reports)));
             if (Time.unscaledTime < telemetryUntil) target *= .70f;
+            // A shield break or elimination briefly lowers other players' reports and the arena bed (about -4 dB).
+            bool ducked = Time.unscaledTime < duckUntil;
+            if (ducked) target *= .62f;
             if (transmitting) target *= .72f;
             reportGain = Mathf.Lerp(reportGain, target, 1 - Mathf.Exp(-Time.unscaledDeltaTime * 18));
             float musicTarget = menuMusicWanted ? musicGain * (transmitting ? .44f : 1f) : 0;
@@ -222,8 +234,8 @@ namespace Trias.Preview
             menuMusic.volume = Mathf.Lerp(menuMusic.volume,musicTarget,1-Mathf.Exp(-Time.unscaledDeltaTime*speed));
             if (musicTarget == 0 && menuMusic.volume < .001f && menuMusic.isPlaying) menuMusic.Stop();
             float ambienceTarget = ambienceGain * (1 + .19f * rhythmLevel) * (transmitting ? .73f : 1)
-                * (menuMusic.isPlaying ? .57f : 1f);
-            atmosphere.volume = Mathf.Lerp(atmosphere.volume, ambienceTarget, 1 - Mathf.Exp(-Time.unscaledDeltaTime * 8));
+                * (menuMusic.isPlaying ? .57f : 1f) * (ducked ? .62f : 1f);
+            atmosphere.volume = Mathf.Lerp(atmosphere.volume, ambienceTarget, 1 - Mathf.Exp(-Time.unscaledDeltaTime * (ducked ? 30 : 8)));
             for (int i = 0; i < voices.Length; i++)
                 if (voiceIsReport[i] && voices[i].isPlaying) voices[i].volume = voiceGain[i] * reportGain;
             for (int i = 0; i < traces.Length; i++)
@@ -353,7 +365,98 @@ namespace Trias.Preview
                         weapon=="scatter"?.16f:.105f,weapon=="scatter"?.36f:.21f);
                 if (armor && mainPellet && intensity > .5f && (local || listener != null && (listener.position - end).sqrMagnitude < 225))
                     Ring(end + outgoing * .075f, impactColor, Quaternion.FromToRotation(Vector3.up, outgoing), .20f, .52f, ceramicFragments);
+                if ((impactKind == "pilot" || armor) && mainPellet)
+                    BodyImpact(end, outgoing, weapon, alternate, armor, impactColor, intensity);
             }
+        }
+
+        // Confirmed impact on a pilot, from the server's end kind ("pilot" or "shield"), never from a prediction.
+        // Each instrument leaves its own shape; colour carries health (warm) against shield (ceramic blue), and the
+        // spatial impact sound lets everyone nearby hear what struck whom.
+        void BodyImpact(Vector3 end, Vector3 outgoing, string weapon, bool alternate, bool armor, Color tint, float intensity)
+        {
+            var facing = Quaternion.FromToRotation(Vector3.up, outgoing);
+            var at = end + outgoing * .06f;
+            if (intensity > .3f)
+                switch (weapon)
+                {
+                    case "pulse":
+                        // Heartbeat: one tight ring per beat; the triple pulse stacks three, like its muzzle.
+                        for (int i = 0; i < (alternate ? 3 : 1); i++) Ring(at + outgoing * (i * .05f), tint, facing, .085f + i * .02f, .19f + i * .05f);
+                        break;
+                    case "scatter":
+                        // Hammer: one heavy pressure plate for the whole salvo, plates pushed back along the shot.
+                        Ring(at, tint, facing, .15f, alternate ? .42f : .62f, ceramicFragments, false, -outgoing * 1.3f);
+                        break;
+                    case "lance":
+                        // Needle: the line continues through the target for an instant and a ring closes onto the point.
+                        Needle(end, -outgoing, tint);
+                        Ring(at, Color.Lerp(tint, Color.white, .5f), facing, .16f, alternate ? .30f : .22f, null, true);
+                        break;
+                    case "arc":
+                        // Storm: small plates at a fresh angle each hit, so sustained fire flickers instead of repeating.
+                        Ring(at, tint, facing * Quaternion.Euler(0, Random.Range(0, 60f), 0), .06f, alternate ? .30f : .17f, ceramicFragments);
+                        break;
+                }
+            if (armor && intensity > .3f && weapon != "scatter")
+                Ring(at + outgoing * .03f, tint, facing, .11f, .30f, ceramicFragments);
+            Play(ArsenalHandling(weapon, 5, null), end, armor ? .12f : .15f, false, armor ? 1.18f : .92f);
+        }
+
+        void Needle(Vector3 end, Vector3 forward, Color tint)
+        {
+            int index = lineIndex++ % traces.Length;
+            var trace = traces[index];
+            trace.enabled = true;
+            trace.positionCount = 2;
+            trace.SetPosition(0, end - forward * .12f);
+            trace.SetPosition(1, end + forward * .85f);
+            trace.startColor = Color.white;
+            trace.endColor = tint;
+            trace.widthMultiplier = traceWidths[index] = .018f;
+            traceLifetimes[index] = .09f;
+            traceTimes[index] = Time.time + .09f;
+        }
+
+        // Shield depletion at the struck pilot: the stabilisation field loses alignment. Two shells of ceramic
+        // plates separate (one pushed away from the shooter, one lifted and turned), with a short blue light. The
+        // same break already shows to the shooter as a confirm; nearby players hear it from where it happened.
+        internal void ShieldFracture(Vector3 chest, Vector3 from, Color tint, bool local, float intensity)
+        {
+            var away = Vector3.ProjectOnPlane(chest - from, Vector3.up).normalized;
+            if (away.sqrMagnitude < .1f) away = Vector3.forward;
+            if (intensity > .01f)
+            {
+                var facing = Quaternion.FromToRotation(Vector3.up, -away);
+                Ring(chest, tint, facing, .30f, .95f * intensity, ceramicFragments, false, away * 1.6f);
+                Ring(chest + Vector3.up * .25f, Color.Lerp(tint, Color.white, .4f), facing * Quaternion.Euler(0, 30, 0), .26f, .70f * intensity,
+                    ceramicFragments, false, Vector3.up * .9f + away * .5f);
+                Emit(impact, chest, tint, Mathf.CeilToInt(14 * intensity), .85f);
+                if (listener == null || (listener.position - chest).sqrMagnitude < 900) Illuminate(chest, tint, 2.2f * intensity);
+            }
+            if (!local) Play(shieldBreak, chest, .26f);
+        }
+
+        // Elimination at the moment of the kill: the suit loses spatial cohesion. Three plate layers shear apart at
+        // body height, a core flash marks the centre, and an Echo elimination adds the phase shell of the echo.
+        // The body still falls; when it settles, Elimination leaves only the faction imprint.
+        internal void Collapse(Vector3 position, Color tint, bool local, bool echo, float intensity)
+        {
+            if (intensity > .01f)
+            {
+                Emit(impact, position + Vector3.up * .95f, Color.Lerp(Color.white, tint, .45f), Mathf.CeilToInt(10 * intensity), .55f);
+                for (int layer = 0; layer < 3; layer++)
+                {
+                    float lift = (layer - .8f) * .7f;
+                    var side = Quaternion.Euler(0, layer * 120 + 15, 0) * Vector3.forward * .35f;
+                    Ring(position + Vector3.up * (.42f + layer * .5f), Color.Lerp(Matter, tint, .5f + layer * .15f),
+                        Quaternion.Euler(layer * 11 - 11, 23 + layer * 41, layer * 7 - 5), .34f + layer * .04f, (.70f + layer * .16f) * intensity,
+                        ceramicFragments, false, new Vector3(side.x, lift, side.z));
+                }
+                if (echo) Ring(position + Vector3.up * .9f, tint, Quaternion.Euler(28, 40, 0), .38f, 1.15f * intensity, ceramicFragments, true);
+                if (listener == null || (listener.position - position).sqrMagnitude < 900) Illuminate(position + Vector3.up, tint, 2.6f * intensity);
+            }
+            if (!local) Play(echo ? phaseRupture : kill, position + Vector3.up, .22f);
         }
 
         public void FireMuzzle(Vector3 origin, Color color, string weapon, bool alternate, float intensity, Vector3 direction = default)
@@ -363,11 +466,11 @@ namespace Trias.Preview
                 "scatter" => (alternate ? 13 : 23, 4.8f, 1.3f),
                 "arc" when alternate => (18, 4.4f, 1.06f),
                 "lance" when alternate => (16, 5.3f, 1.3f),
-                "rift" when alternate => (28, 6.4f, 1.35f),
+                "rift" when alternate => (28, 3.4f, 1.35f),
                 "pulse" when alternate => (15, 3.8f, 1.08f),
                 "lance" => (9, 3.5f, .68f),
                 "arc" => (5, 1.7f, .62f),
-                "rift" => (20, 5.6f, 1.15f),
+                "rift" => (20, 2.8f, 1.15f),
                 _ => (9, 2.65f, .95f)
             };
             if (intensity > .01f)
@@ -446,12 +549,16 @@ namespace Trias.Preview
                     if (grenade) Ring(position,color);
                     else
                     {
+                        // Anomaly: space folds in before it releases. A shell of plates converges on the point while a
+                        // flat ring spreads along the floor, so Rift never reads as an ordinary fireball.
+                        Ring(position+Vector3.up*.5f,Color.Lerp(color,Color.white,.25f),Quaternion.Euler(18,0,12),alternate?.34f:.26f,alternate?2.3f:1.6f,ceramicFragments,true);
                         Ring(position+Vector3.up*.085f,color,Quaternion.identity,alternate?.36f:.25f,alternate?1.82f:1.13f,ceramicFragments);
-                        Ring(position+Vector3.up*.27f,color,Quaternion.Euler(76,0,26),alternate?.25f:.16f,alternate?1.21f:.73f);
                     }
                 }
+                // Rift used to light everything within 8.8 m magenta for ~0.2 s, flattening silhouettes; keep a short,
+                // weaker pulse (grenades unchanged).
                 if (listener == null || (listener.position - position).sqrMagnitude < 380)
-                    Illuminate(position, color, (grenade ? 5.4f : 7.3f) * intensity);
+                    Illuminate(position, color, (grenade ? 5.4f : alternate ? 3.6f : 3.0f) * intensity);
             }
             Play(grenade ? grenadeBlast : riftCue, position, grenade ? .46f : .57f, false, alternate ? .84f : 1);
         }
@@ -571,23 +678,43 @@ namespace Trias.Preview
             Play(sound, position, cue == Native.MotionCue.Jump ? .14f : .26f, local);
         }
 
-        public void Confirm(bool armor, bool lethal, bool broken = false) =>
-            Telemetry(lethal ? kill : broken ? shieldBreak : armor ? shield : confirm,
-                lethal || broken ? .32f : .24f, lethal ? 4 : broken ? 3 : 1);
+        // Confirmation routing. Ticks (health or shield hit) share one voice and only merge within 40 ms, the length of
+        // one salvo (Scatter pellets, Arc); shield breaks and eliminations use their own voice and duck the bed. A
+        // critical (server headshot) adds a high accent on a third voice.
+        public void Confirm(bool armor, bool lethal, bool broken = false, bool criticalHit = false)
+        {
+            if (criticalHit) { accent.Stop(); accent.clip = critical; accent.volume = .30f; accent.Play(); }
+            if (!lethal && !broken) { Telemetry(armor ? shield : confirm, .24f, 1); return; }
+            float now = Time.unscaledTime;
+            if (now < eventUntil && !lethal) { Counters.TelemetryDropped++; return; }
+            Counters.TelemetryPlayed++;
+            combatEvent.Stop();
+            combatEvent.clip = lethal ? kill : shieldBreak;
+            combatEvent.volume = (lethal ? .34f : .32f) * (radioVoice.isPlaying ? .74f : 1);
+            combatEvent.Play();
+            eventUntil = now + .12f;
+            duckUntil = now + .22f;
+        }
         public void Hurt(bool armor, bool broken = false) =>
             Telemetry(broken ? shieldBreak : armor ? shield : hurtCue, broken ? .33f : armor ? .19f : .29f, broken ? 3 : 2);
         internal void ShieldReturn() => Telemetry(shieldReturnCue, .17f, 1);
 
+        // Playtest counters for the combat lab (TriasClient.CombatLab); they only count.
+        internal sealed class MixCounters { internal int TelemetryPlayed, TelemetryDropped, VoicesPeak, VoicesStolen, VoicesRejected; }
+        internal static MixCounters Counters = new MixCounters();
+
         void Telemetry(AudioClip cue, float gain, int rank)
         {
             float now = Time.unscaledTime;
-            if (now < telemetryUntil && rank <= telemetryRank) return;
+            if (now < telemetryUntil && rank <= telemetryRank) { Counters.TelemetryDropped++; return; }
+            Counters.TelemetryPlayed++;
             telemetry.Stop();
             telemetry.clip = cue;
             telemetry.volume = gain * (radioVoice.isPlaying ? .74f : 1);
             telemetry.Play();
             telemetryRank = rank;
-            telemetryUntil = now + Mathf.Min(.16f, cue.length * .8f);
+            // Ticks hold the voice for 40 ms (one salvo); hurt and shield cues for most of their length.
+            telemetryUntil = now + (rank <= 1 ? .04f : Mathf.Min(.16f, cue.length * .8f));
         }
 
         public void Phase(Vector3 at, Color tint, string action, bool local, float intensity)
@@ -724,14 +851,9 @@ namespace Trias.Preview
             // Phase fracture: the suit's shell shears into three detached plate layers at body height.
             // The upper layers lift and twist away, the lowest settles, so the event reads as a body
             // coming apart out of phase rather than a spark burst. A faction imprint stays on the floor.
-            Emit(impact, position + Vector3.up*.9f, Color.Lerp(Matter, tint, .28f), Mathf.CeilToInt(8*intensity), .7f);
-            for (int layer = 0; layer < 3; layer++)
-            {
-                float lift = (layer - .6f) * .55f;
-                Ring(position + Vector3.up*(.32f + layer*.56f), Color.Lerp(Matter, tint, .5f + layer*.15f),
-                    Quaternion.Euler(layer*9 - 9, 23 + layer*41, layer*6 - 4), .62f + layer*.1f, (.78f + layer*.2f)*intensity,
-                    ceramicFragments, false, new Vector3(0, lift, 0));
-            }
+            // The plate layers now separate at the kill itself (Collapse); the settled body leaves a low dissipation
+            // and the faction imprint on the floor.
+            Emit(impact, position + Vector3.up*.25f, Color.Lerp(Matter, tint, .28f), Mathf.CeilToInt(5*intensity), .6f);
             Ring(position + Vector3.up*.05f, tint, Quaternion.identity, .8f, 1.45f*intensity);
         }
 
@@ -792,7 +914,8 @@ namespace Trias.Preview
                 if (voicePriority[i] < voicePriority[slot]) slot = i;
             }
             var voice = voices[slot];
-            if (voice.isPlaying && voicePriority[slot] > priority) return;
+            if (voice.isPlaying && voicePriority[slot] > priority) { Counters.VoicesRejected++; return; }
+            if (voice.isPlaying) Counters.VoicesStolen++;
             voice.Stop();
             voice.transform.position = position;
             voice.clip = cue;
@@ -804,6 +927,9 @@ namespace Trias.Preview
             filters[slot].cutoffFrequency = blocked ? 1450 : 22000;
             voicePriority[slot] = priority;
             voice.Play();
+            int playing = 0;
+            for (int i = 0; i < voices.Length; i++) if (voices[i].isPlaying) playing++;
+            Counters.VoicesPeak = Mathf.Max(Counters.VoicesPeak, playing);
         }
 
         void OnDestroy()
