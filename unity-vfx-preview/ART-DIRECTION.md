@@ -456,7 +456,7 @@ Přejímka v nativní macOS verzi při 1280 × 720 ověřila všech 135 aktivní
   - `win-a`, `win-d`, `max-a` a `w1470` začaly pod cizí zátěží. Jsou vedené jako zatížené a ve srovnání režimů se nepoužívají.
 
 **Zbývající slabiny.**
-- Build se spouští v okně: `BuildTrias.Build` nastavuje `PlayerSettings.fullScreenMode = Windowed` (1440 × 810, měnitelná velikost; `fullscreenMode: 1` v ProjectSettings build přepíše). Běžné spuštění tak dostane nejhůř změřený režim. Na tomto stroji drží PlayerPrefs (`Screenmanager`, `com.TRIAS.TRIAS`) navíc okno 1600 × 900 z dřívějších playtestů. Výchozí fullscreen bez rámečku a volba režimu v menu jsou rozhodnutí o produktu; tato vlna je jen měří, nic nemění.
+- Build se spouštěl v okně (`BuildTrias` nastavoval `FullScreenMode.Windowed`, 1440 × 810), tedy v nejhůř změřeném režimu; devatenáctá vlna výchozí režim změnila na fullscreen bez rámečku. Na tomto stroji drží PlayerPrefs (`Screenmanager`, `com.TRIAS.TRIAS`) okno 1600 × 900 z dřívějších playtestů a uložené nastavení má před výchozím přednost.
 - Prezentace vozidel (viz výše) potřebuje vlastní změnu a nové měření.
 - Monitor (odezva, overdrive), 120 Hz ProMotion, VRR, Windows a exkluzivní fullscreen na Windows nikdo neměřil. Vestavěný displej M2 má pevných 60 Hz. Pohodlí a dojem plynulosti potvrdí jen hráč.
 
@@ -499,3 +499,19 @@ Přejímka v nativní macOS verzi při 1280 × 720 ověřila všech 135 aktivní
 - Reakce soupeře je dál jen pokrčení (sklon 3,2° nebo 7° při zlomu) bez směru zásahu. Rift dál přebarvuje cíl.
 - Smrt (jméno, zbraň, směr, záběr 1,85 s) se v této vlně neměnila. Momentum Chain také ne, ten jen přidává variantu eliminace z ozvěny.
 - Jmenovka pilota bez podkladu se na kinetickém terči kryje s nápisem prostředí („PHASE / TRANSFER“).
+
+**Devatenáctá vlna (navazuje na PR #22: vozidla, reakce soupeře, Rift, výchozí fullscreen).** Důkazy jsou v `output/wave19/` (`report.md`, logy, `trace.csv`, snímky `after-4`, `react-compare.png`, `magenta.py`). Stejný stroj, Meridian pro vozidla, Relay pro snímkování a Game Feel Lab pro boj. Nikdo zatím nehrál.
+- **Kamera vozidla:** klient vozidlo nepredikuje, takže pohled při řízení dřív stál mezi snímky 30 Hz a útlum korekce ho táhl dopředu. Teď jde pohled od posledního snímku k místu, kde bude trup o jeden krok později podle rychlosti a kurzu ze snímku (`DriveView`, stejný princip jako `peek` pěšky). Nesoulad s dalším snímkem se porovná s tím, co bylo na obrazovce, a vybledne jako korekce. Žádná nová data po síti a žádný filtr navíc.
+  - Prokládaně (nový, předchozí, nový build) byl judder kamery při jízdě 5,4–8,9 % a 6,4–9,6 % proti 22,2–27,7 % předtím.
+  - Poslední poloha ze serveru je před kamerou o 4–5 cm v mediánu místo 15–62 cm.
+- **Reakce soupeře:** pokrčení po potvrzeném zásahu má teď směr. Zásah zepředu tělo zakloní, ze strany ho nakloní, Scatter a Rift víc, Arc málo. Bere se maximum, takže rychlá palba se nesčítá do zakopnutí. Poloha, kolize ani míření se nemění. Na 20 m je rozdíl v archu (`react-compare.png`) sotva vidět; posoudí ho jen hráč zblízka.
+- **Rift:** méně a kratší částice výbuchu (22/34 místo 44/62, život 0,55). Podíl výrazně purpurových pixelů kolem zaměřovače po zásahu Riftem: předtím 25–27 % po celých 8 snímků; po slabším světle (vlna 18) 32 → 6 % za 5 snímků; teď 21 → 5 %. Při zabití Riftem 2 % místo 21 %.
+- **Výchozí režim okna:** `BuildTrias` teď nastavuje fullscreen bez rámečku v nativním rozlišení. Přepnutí do okna zůstává (Cmd+F / Alt+Enter, `allowFullscreenSwitch`), a kdo má režim uložený v PlayerPrefs, dostane ten.
+  - Nativně (2940 × 1846, ≈ 3,8× pixelů okna) bylo 0,09 % a 0,20 % zmeškaných obnovení. Okno mělo 0,69 % a fullscreen v polovičním rozlišení 0,05 %.
+  - GPU má v nativním rozlišení p95 15,2–15,3 ms a p99 17,3–17,5 ms, tedy těsně u rozpočtu 16,7 ms. V těžších scénách nebo na slabším Macu může fullscreen v nativním rozlišení zmeškávat víc; volba rozlišení ve hře by to vyřešila.
+- **Boj v labu (after-4):** okamžitá eliminace 17/17, zahozené zvuky potvrzení 4 ze 126. Snímkování je v šumu (p95 17,60 ms proti 17,47 ms v after-3), žádná výjimka v žádném běhu. `ViewStabilityCheck` 47/47.
+
+**Zbývající slabiny.**
+- Vzdálená vozidla ostatních hráčů se dál vykreslují přímo ze snímků 30 Hz (`SyncWorld`), stejně jako dřív vlastní kamera; zasloužila by stejný posun.
+- Dál platí playtest bod z vlny 18 (pocit, rozpoznání, poslech). Volba rozlišení a režimu v menu chybí.
+

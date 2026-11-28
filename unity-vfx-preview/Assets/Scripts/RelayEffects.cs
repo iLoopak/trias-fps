@@ -542,7 +542,9 @@ namespace Trias.Preview
             Color color = grenade ? Matter : alternate ? Color.Lerp(Rift, Matter, .64f) : Rift;
             if (intensity > .01f)
             {
-                Emit(rift, position, color, Mathf.CeilToInt((grenade ? 28 : alternate ? 62 : 44) * intensity), grenade ? .61f : .91f);
+                // Rift's glow particles used to cover the struck pilot for ~5 frames; fewer and shorter-lived ones keep
+                // the silhouette readable while the converging shell carries the identity.
+                Emit(rift, position, color, Mathf.CeilToInt((grenade ? 28 : alternate ? 34 : 22) * intensity), grenade ? .61f : .55f);
                 Emit(impact, position, Matter, Mathf.CeilToInt(11 * intensity), 1.2f);
                 if (intensity > .30f)
                 {

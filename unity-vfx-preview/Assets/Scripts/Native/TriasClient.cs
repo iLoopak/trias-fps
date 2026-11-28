@@ -52,6 +52,20 @@ namespace Trias.Native
 
         void SnapDisplay() { peek = predicted; display = predicted.Position; correction = Vector3.zero; stepAt = -1; }
 
+        // Driving: the client does not predict the hull, so without this the view stood still between 30 Hz
+        // snapshots and the correction fade dragged it forward (camera judder 23-27 %). The view now moves from the
+        // latest snapshot toward where the hull will be one tick later at its reported speed and heading, exactly
+        // like the on-foot view moves toward `peek`; what the next snapshot disagrees with fades out as a correction.
+        Vector3 hullVelocity;
+
+        void DriveView(WireValue snapshot, float now)
+        {
+            var hull = snapshot["vehicles"][own[16].Int];
+            float heading = hull[9].Float, speed = hull[12].Float;
+            hullVelocity = hull.Count > 12 ? new Vector3(-Mathf.Sin(heading) * speed, 0, -Mathf.Cos(heading) * speed) : Vector3.zero;
+            stepAt = now;
+        }
+
         // The command SendInput would send now, without its side effects, so the view can show it early.
         void PeekStep()
         {
@@ -532,8 +546,12 @@ namespace Trias.Native
             if (own == null) return;
             bool spawn = previous == null || own[13].Int != previous[13].Int;
             bool mountChange = previous != null && (own[16].Int != previous[16].Int || own[15].Int != previous[15].Int);
-            Vector3 beforeCorrection = predicted.Position;
+            // While driving the view shows the hull between snapshots (see DriveView), so a new snapshot is
+            // compared with what was on screen, not with the previous snapshot.
+            bool wasDriving = previous != null && previous[16].Int >= 0 && own[16].Int == previous[16].Int;
+            Vector3 beforeCorrection = wasDriving ? Stepped(now) : predicted.Position;
             predicted.Read(own);
+            if (own[16].Int >= 0) DriveView(snapshot, now);
             if (spawn || mountChange)
             {
                 commands.Clear();
@@ -1010,7 +1028,7 @@ namespace Trias.Native
                     RecordIncoming(At(evt["from"]), damageTint, explosive || broken, now);
                 }
                 if (strike["id"].Text != null && pilots.TryGetValue(strike["id"].Text, out var struck))
-                    struck.React(strike["shieldBreak"].Bool);
+                    struck.React(strike["shieldBreak"].Bool, evt["from"].Count == 3 ? At(evt["from"]) : struck.Position - struck.Root.forward, key);
             }
             if (feedback >= 0)
             {
@@ -1087,6 +1105,7 @@ namespace Trias.Native
             {
                 followedPilot = null;
                 if (!driving && !mounted) PeekStep();
+                else if (driving) { peek = predicted; peek.Position += hullVelocity * Motor.Tick; }
                 else peek = predicted;
                 correction = ViewComposer.FadeCorrection(correction, dt);
                 display = Stepped(now) + correction;

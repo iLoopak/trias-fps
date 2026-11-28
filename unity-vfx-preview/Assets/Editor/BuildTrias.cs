@@ -86,7 +86,11 @@ namespace Trias.Preview
             PlayerSettings.productName = "TRIAS";
             PlayerSettings.defaultScreenWidth = 1440;
             PlayerSettings.defaultScreenHeight = 810;
-            PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+            // Borderless fullscreen by default: the window compositor costs windowed play 0.3-1.0 % missed 60 Hz
+            // refreshes on an M2 against 0.05-0.20 % in fullscreen, also at native resolution (ART-DIRECTION, waves
+            // 17 and 19). The default size is used when a player switches to a window (allowFullscreenSwitch).
+            PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;
+            PlayerSettings.defaultIsNativeResolution = true;
             PlayerSettings.resizableWindow = true;
             AssetDatabase.SaveAssets();
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
