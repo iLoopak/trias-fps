@@ -109,7 +109,7 @@ namespace Trias.Native
 
         void UpdateDiagnostics(float now)
         {
-            if (quitAfter > 0 && now > quitAfter) { FlushFrames(now); Application.Quit(); return; }
+            if (quitAfter > 0 && now > quitAfter) { FlushFrames(now); FlushFrameTrace(); Application.Quit(); return; }
             // Re-applied every frame because the client's own settings may restore vsync after loading.
             if (uncapped) { QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1; }
             // Playtest-only shadow overrides for GPU cost comparisons (re-applied: arenas set their own).
@@ -136,6 +136,7 @@ namespace Trias.Native
                     gpuSamples.Add((float)frameTimings[0].gpuFrameTime);
                     renderSamples.Add((float)frameTimings[0].cpuRenderThreadFrameTime);
                 }
+                TraceFrame(now, collected);
                 if (Time.unscaledDeltaTime > .025f)
                 {
                     spikeFrames++;

@@ -429,3 +429,33 @@ Přejímka v nativní macOS verzi při 1280 × 720 ověřila všech 135 aktivní
 - Výstřel letí z poslední predikce, která je před zobrazeným okem nanejvýš o jeden vstupní krok (při sprintu ≈ 34 cm). Směr sedí přesně, počátek se liší o tuto rovnoběžnou vzdálenost. Zmenšit ji jde jen vyšší frekvencí vstupu a simulace (serverové rozhodnutí).
 - Nikdo zatím opravu nehrál. Pocit pohodlí, ostrost zaměřovače na displeji a chování monitoru (odezva, overdrive, 120 Hz ProMotion, VRR) nikdo neověřil. Měření proběhlo jen v okně 1600 × 900 na vestavěném 60 Hz displeji M2, ne ve fullscreenu ani na Windows.
 - Ověřena byla jen Relay. Vanta, Meridian a Kordilera (tmavé a světlé prostředí), Combat Echo, vozidla a samotný 30 fps strop zůstávají na playtest. Kód zaměřovače je pro všechny arény stejný.
+
+**Sedmnáctá vlna (snímkování: okno a fullscreen, zátěž stroje, další arény, Combat Echo, vozidla).** Měření a logy jsou v `output/frame-pacing/` (`report.md`, ke každému běhu `frames.log`, snímek po snímku `trace.csv` a stav stroje `machine.log`). MacBook Air M2 (Mac14,2, 8 jader, bez větráku), vestavěný displej 60 Hz, Relay, TDM s boty, sweep 95 s. Počítají se jen snímky s fokusem a první 3 s záznamu se vynechávají. „Zmeškané“ jsou snímky delší než 1,5 × interval obnovení (16,67 ms), u `-trias-fps 30` delší než 1,5 × 33,3 ms.
+- **Výchozí stav:** PR #21 je sloučený v `main`. Tato vlna kód kamery ani zaměřovače nemění, přidává jen diagnostiku. `ViewStabilityCheck` 47/47 PASS, `npm test` 114/114.
+- **Okno proti fullscreenu (klidný stroj, vsync):**
+  - V okně 1600 × 900 bylo 0,73 % zmeškaných snímků (32 z 4406) a 0,34 % (14 z 4106). Kontrola se stejným počtem pixelů jako fullscreen (okno 1470 × 923) měla 1,02 %.
+  - Ve fullscreenu bez rámečku (FullScreenWindow, 1470 × 923, tedy `-trias-window-scale 0.5`) bylo 0,00 % (0 z 4424 a 0 z 3815). V nativním fullscreenu macOS (MaximizedWindow) to bylo 0,07 % a v ExclusiveFullScreen 0,09 % a 0,22 %. Unity tento režim na macOS přijme a hlásí ho, ale zevnitř přehrávače nejde ověřit, jestli se chová jinak než bez rámečku.
+  - GPU má v okně p95 14,4–15,1 ms a p99 15,8–15,9 ms. Ve všech třech fullscreenech má p95 10,3–10,8 ms a p99 10,9–12,5 ms při stejném počtu pixelů.
+  - Zádrhel v okně má vždy stejný tvar: snímek 25,4 ms, hned po něm 7,5 ms, dohromady dvě obnovení. Intervaly mezi voláními present přitom zůstávají ≈ 16,6 ms. Hlavní vlákno tedy čeká na kompozitor oken (WindowServer), který sdílí GPU. V okně je takových dvojic 16–20 na běh, ve fullscreenu žádná. Jednosnímkové zádrhele „present“ z vlny 15 mají stejný původ.
+  - Kontrolou je i fullscreen, který ztratí fokus. Systém ho skládá jako okno a jeho GPU p95 vyskočí z 10 ms na 15–16 ms.
+- **Proč se pozdní běhy vlny 16 zhoršily (ověřeno):** příčinou je cizí zátěž stroje, ne sloučení ani teplota sama.
+  - Cizí zátěž během této vlny: testy jiného projektu (load 37–39) daly v okně 26,1 % zmeškaných snímků. Indexace Spotlightu uprostřed běhu zvedla podíl z 0 % na 47 % za 10 s (celkem 12,45 %).
+  - Řízený pokus se šesti procesy `yes`: v okně 4,47 %, za běhu rostlo z 0,7 % na 29,9 % za 10 s. Bez rámečku 0,15 % ve stejné zátěži a se stejným teplotním stavem.
+  - Teplota: běh bez vsync ohřeje stroj na stav „fair“ (`ProcessInfo.thermalState`) za 60 s ze studeného stavu a za 26 s z teplého. Samotné „fair“ snímky nezpomalilo: čtvrtý běh v řadě měl po celou dobu „fair“ a mediány 3,7–8,4 ms. Zpomalení na 18–21 ms ve třetím běhu přišlo až se zátěží jiných aplikací (load 12–24). Takty GPU nejsou bez `sudo powermetrics` vidět.
+- **Arény (okno, vsync, klidný stroj):** Vanta 0,38 %, Meridian 0,30 % a Kordilera 0,52 % zmeškaných snímků. Zaměřovač má ve všech fázích odchylku i skok 0,0 px a judder kamery při běhu 2,1–2,8 %.
+- **30 fps (`-trias-fps 30`):** Relay, Vanta, Meridian, Kordilera i Combat Echo mají 0,00–0,04 % zmeškaných snímků, žádný snímek bez fokusu a zaměřovač 0,0 px. Tyto běhy jsou platné. Proč dřívější běhy fokus ztratily, nevíme; `trace.csv` teď zapisuje fokus každého snímku. Vsync je při limitu vypnutý, takže možné trhání obrazu nikdo neviděl.
+- **Combat Echo** (`-trias-sweep-echo`, server s `TRIAS_ECHO_RECALL=1`): 6, 8 a 5 výstřelů z ozvěny a 6, 7 a 5 výměn ve třech bězích (lokálně, přes proxy 60 ms ± 15 ms a 30 fps). Zaměřovač má 0,0 px. Výměna je korekce o 7,4–8,3 m, která se podle pravidla nad 1,5 m ukáže hned. Proto je `local_judder` v těchto bězích nadsazený a s jinými běhy nesrovnatelný.
+- **Vozidla** (`-trias-sweep-vehicle`, Meridian): sweep nastoupí a jede plyn, zatáčky a turbo.
+  - Judder kamery je při jízdě 23–27 % (přes proxy 13,6–27,2 %), pěšky při běhu 2–3 %. Poslední poloha ze serveru je před kamerou o 39–45 cm v mediánu a až o ≈ 2 m v p95.
+  - Příčina (z kódu): při řízení klient nepredikuje, takže `predicted` skáče se snímky serveru (30 Hz) a pohyb mezi nimi rozmazává jen útlum korekce (65 ms).
+  - Neopraveno: oprava je samostatné rozhodnutí o prezentaci vozidel (interpolace trupu mezi snímky nebo predikce jízdy), ne vyhlazení navíc.
+- **Nástroje:** `-trias-window`, `-trias-window-scale`, `-trias-frame-trace`, `-trias-sweep-echo`, `-trias-sweep-vehicle` a ve fázích `view` hodnota `cam_judder`. V `tools/playtest` přibyly `machine-log.sh`, `wait-quiet.sh`, `pacing-report.py` a `TRIAS_VIEW_WINDOW` pro `view-run.sh`. Vše je popsané v trias-playtest.
+- **Neplatné nebo vyřazené běhy:**
+  - První dva běhy Combat Echo: chyba sweepu (bez úhybu, a pak příliš málo fází ozvěny).
+  - `bord-load`: ztratil fokus v posledních 30 s, počítá se jen část s fokusem.
+  - `win-a`, `win-d`, `max-a` a `w1470` začaly pod cizí zátěží. Jsou vedené jako zatížené a ve srovnání režimů se nepoužívají.
+
+**Zbývající slabiny.**
+- Build je ve výchozím stavu ve fullscreenu bez rámečku (`fullscreenMode: 1`), tedy v nejlépe změřeném režimu. Nastavení `Screenmanager` v PlayerPrefs (`com.TRIAS.TRIAS`) ale na tomto stroji drží okno 1600 × 900, nejspíš z dřívějších playtestů v okně. Běžné spuštění tak dostane nejhorší snímkování. Nastavení zůstalo, jak bylo; volba režimu v menu hry neexistuje.
+- Prezentace vozidel (viz výše) potřebuje vlastní změnu a nové měření.
+- Monitor (odezva, overdrive), 120 Hz ProMotion, VRR, Windows a exkluzivní fullscreen na Windows nikdo neměřil. Vestavěný displej M2 má pevných 60 Hz. Pohodlí a dojem plynulosti potvrdí jen hráč.
