@@ -7,7 +7,7 @@
 # Each run also writes a per-frame pacing trace (trace.csv) and machine state every 2 s (machine.log:
 # load, macOS thermal state, CPU of other processes). TRIAS_VIEW_WINDOW=borderless|maximized|exclusive switches
 # to that fullscreen mode at TRIAS_VIEW_WINDOW_SCALE × the native size (default 0.5, about the window's pixels).
-# Builds ship borderless fullscreen; the default windowed run is the compositor's worst case for pacing.
+# Builds start windowed (BuildTrias), which is also the compositor's worst case for frame pacing.
 set -e
 APP="$1"; OUT="$2"; LABEL="$3"; SECONDS_TO_RUN="${4:-80}"
 shift 4 || shift $#

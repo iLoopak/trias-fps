@@ -456,6 +456,6 @@ Přejímka v nativní macOS verzi při 1280 × 720 ověřila všech 135 aktivní
   - `win-a`, `win-d`, `max-a` a `w1470` začaly pod cizí zátěží. Jsou vedené jako zatížené a ve srovnání režimů se nepoužívají.
 
 **Zbývající slabiny.**
-- Build je ve výchozím stavu ve fullscreenu bez rámečku (`fullscreenMode: 1`), tedy v nejlépe změřeném režimu. Nastavení `Screenmanager` v PlayerPrefs (`com.TRIAS.TRIAS`) ale na tomto stroji drží okno 1600 × 900, nejspíš z dřívějších playtestů v okně. Běžné spuštění tak dostane nejhorší snímkování. Nastavení zůstalo, jak bylo; volba režimu v menu hry neexistuje.
+- Build se spouští v okně: `BuildTrias.Build` nastavuje `PlayerSettings.fullScreenMode = Windowed` (1440 × 810, měnitelná velikost; `fullscreenMode: 1` v ProjectSettings build přepíše). Běžné spuštění tak dostane nejhůř změřený režim. Na tomto stroji drží PlayerPrefs (`Screenmanager`, `com.TRIAS.TRIAS`) navíc okno 1600 × 900 z dřívějších playtestů. Výchozí fullscreen bez rámečku a volba režimu v menu jsou rozhodnutí o produktu; tato vlna je jen měří, nic nemění.
 - Prezentace vozidel (viz výše) potřebuje vlastní změnu a nové měření.
 - Monitor (odezva, overdrive), 120 Hz ProMotion, VRR, Windows a exkluzivní fullscreen na Windows nikdo neměřil. Vestavěný displej M2 má pevných 60 Hz. Pohodlí a dojem plynulosti potvrdí jen hráč.
