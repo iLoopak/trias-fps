@@ -312,6 +312,11 @@ namespace Trias.Native
         {
             float x = w / 2 - 242, y = h / 2 - 268;
             Fill(new Rect(0,0,w,h),new Color(.012f,.024f,.041f,.80f));
+            if (!practiceRoom)
+            {
+                x -= 162;
+                DrawRoomManifest(x+496,y);
+            }
             CornerPanel(new Rect(x, y, 484, 567), Amber);
             DrawInsignia(new Vector2(x + 37, y + 35), 17, Amber);
             hudText.Draw(new Rect(x + 62, y + 16, 388, 38), "Nastavení", heading);

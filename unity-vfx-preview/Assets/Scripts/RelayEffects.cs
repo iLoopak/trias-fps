@@ -773,14 +773,14 @@ namespace Trias.Preview
         }
         public void Wave(bool coming) => Play(coming ? waveCue : clearCue, Vector3.zero, coming ? .27f : .24f, true);
         public void InterfaceClick() => Play(menuClick, Vector3.zero, .14f, true);
-        internal void InterfaceTone(string action)
+        internal void InterfaceTone(string action, int faction = 0)
         {
             var cue = action switch
             {
                 "back" => menuBack, "invalid" => menuInvalid, "deploy" => menuDeploy,
-                "result" => menuResult, "select" => equipCue, _ => menuClick
+                "result" => menuResult, "select" or "faction" => equipCue, _ => menuClick
             };
-            Play(cue,Vector3.zero,action == "result" ? .21f : .16f,true);
+            Play(cue,Vector3.zero,action == "result" ? .21f : .16f,true,action == "faction" ? 1f+(faction-1)*.14f : 1f);
         }
         internal bool BotRadio(string key, bool male, float volume, bool preview = false)
         {

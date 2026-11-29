@@ -4,6 +4,13 @@ Hráči potřebují klienta TRIAS pro svůj systém. Jeden host provozuje Node.j
 
 Pokud používáš W8, postup pro klikací pozvánky, obnovu spojení a výcvik popisuje [návod W8](W8-PLAY-TOGETHER.md).
 
+### Pozvánka před zápasem
+
+Hostitel vybere **Vytvořit lobby**, nastaví arénu a režim a otevře předletovou sestavu. **Kopírovat pozvánku** vytvoří odkaz na stejný server a místnost. Host ho může vložit přes **Připojit se → Z pozvánky** nebo na stejném serveru zadat kód. Až hostitel zvolí **Nasadit celou sestavu**, server založí zápas a připojí do něj všechny čekající. Po odchodu hostitele získá vedení nejdéle čekající hráč.
+
+Lobby vyžaduje aktuální klient i server. Pro hru přes internet se oba připojí k veřejně dosažitelnému serveru. Pro LAN spusť server na síťovém rozhraní a zpřístupni jeho port spoluhráčům. Pokud má počítač více rozhraní, zkontroluj adresu v pozvánce nebo zadej adresu serveru ve společné síti ručně.
+
+
 ## 1. Ověř server lokálně
 
 Nainstaluj Node.js v podporované LTS verzi alespoň 22. V kořeni repozitáře nebo rozbaleného serverového balíčku spusť:
