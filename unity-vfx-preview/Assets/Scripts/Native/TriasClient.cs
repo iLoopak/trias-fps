@@ -120,9 +120,6 @@ namespace Trias.Native
             LoadFeel();
             view.backgroundColor = Catalog.Tint("#10182a");
             overlay = Resources.Load<Texture2D>("TRIAS/relay-eclipse") ?? Resources.Load<Texture2D>("TRIAS/orbit");
-            portraits = Resources.Load<Texture2D>("TRIAS/exosuit-lineup");
-            renderedPortraits = portraits != null;
-            if (!renderedPortraits) portraits = Resources.Load<Texture2D>("TRIAS/visor-pilots") ?? Resources.Load<Texture2D>("TRIAS/pilot-portraits");
             displayFont = Resources.Load<Font>("TRIAS/Fonts/ChakraPetch-Bold");
             textFont = Resources.Load<Font>("TRIAS/Fonts/BarlowSemiCondensed-Medium");
             LoadLobby();
@@ -135,6 +132,10 @@ namespace Trias.Native
             Application.deepLinkActivated -= ReceiveInvite;
             socket?.Leave();
             CloseHangar();
+            if (ceramicKey != null) Destroy(ceramicKey);
+            if (profileStrip != null) Destroy(profileStrip);
+            if (ticketStock != null) Destroy(ticketStock);
+            if (homeShade != null) Destroy(homeShade);
             world?.Dispose();
             if (radarPlate != null) Destroy(radarPlate);
             Capture(false);
@@ -156,6 +157,8 @@ namespace Trias.Native
         {
             if (world == null && hangarPilot != null && hangarPilot.Root.gameObject.activeInHierarchy)
                 hangarPilot.PlaceHands();
+            if (lobbyPage==LobbyPage.Pilot && galleryPilots!=null && pilotGallery.gameObject.activeInHierarchy)
+                foreach (var actor in galleryPilots) actor.PlaceHands();
             foreach (var actor in pilots.Values)
                 if (actor.Root.gameObject.activeSelf) actor.PlaceHands();
         }
@@ -189,7 +192,8 @@ namespace Trias.Native
             sessionEndpoint = endpoint;
             practiceRequested = intent == "practice";
             socket = new TriasSocket();
-            var request = new JoinCommand { type = "join", v = 2, room = code.Trim(), name = player.Trim(), mode = game, arena = map, layoutSet = catalog.layoutSet, geometry = Array.Find(catalog.maps, arena => arena.id == "relay")?.revision, character = kit, frame = male ? "male" : "female", intent = intent, bots = bots, predictFire = true, signature = true, botRadio = true, hordeBots = hordeBots, resume = true };
+            var request = new JoinCommand { type = intent == "stage" ? "stage-create" : "join", staging = true, v = 2, room = code.Trim(), name = player.Trim(), mode = game, arena = map, layoutSet = catalog.layoutSet, geometry = Array.Find(catalog.maps, arena => arena.id == "relay")?.revision, character = kit, frame = male ? "male" : "female", intent = intent, bots = bots, predictFire = true, signature = true, botRadio = true, hordeBots = hordeBots, resume = true };
+            pendingDeployment = request;
             socket.Start(endpoint, JsonUtility.ToJson(request));
             joinedAt = Time.unscaledTime;
             status = "Připojuji se k serveru…";
@@ -199,7 +203,7 @@ namespace Trias.Native
         {
             public string type, room, name, mode, arena, character, frame, intent, ticket, geometry, layoutSet;
             public int v;
-            public bool bots, predictFire, signature, botRadio, hordeBots, resume;
+            public bool staging, bots, predictFire, signature, botRadio, hordeBots, resume;
         }
 
         internal void Disconnect(string reason)
@@ -210,6 +214,9 @@ namespace Trias.Native
 #endif
             socket?.Leave(); socket = null;
             ResetConnection();
+            stagingState = null;
+            stagingStarting = false;
+            pendingDeployment = null;
             world?.Dispose(); world = null;
             ResetConstruction();
             ResetPerks();
@@ -267,7 +274,7 @@ namespace Trias.Native
                 DrainMatchPackets(now);
                 AllocationEnd("packets");
                 if (socket != null && socket.Error != null) ConnectionInterrupted(socket.Error, now);
-                if (socket != null && ((own == null && now - joinedAt > 12) || (own != null && now - lastPacket > 6)))
+                if (socket != null && ((own == null && (stagingState == null || stagingStarting) && now - joinedAt > 12) || (own != null && now - lastPacket > 6)))
                     ConnectionInterrupted("Server neodpověděl včas.", now);
             }
             if (TickReconnect(now)) return;
@@ -413,7 +420,18 @@ namespace Trias.Native
                 case "pong":
                     if (message["id"].Int == pingId) latency = Mathf.RoundToInt((now - pingSent) * 1000);
                     return;
+                case "staging":
+                    if (world == null && pendingDeployment != null)
+                    {
+                        stagingState = message;
+                        room = message["room"].Text;
+                        status = null;
+                    }
+                    return;
                 case "joined":
+                    stagingState = null;
+                    stagingStarting = false;
+                    joinedAt = now;
                     var arena = Array.Find(catalog.maps, a => a.id == message["arena"].Text);
                     string geometry = message["geometry"].Text;
                     if (arena?.id == "relay")
@@ -455,6 +473,7 @@ namespace Trias.Native
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                     labMode = labJoining && message["lab"].Bool;
 #endif
+                    roomCapacity = message["capacity"].Int;
                     room = message["room"].Text;
                     mode = message["mode"].Text;
                     var pace = message["pace"];

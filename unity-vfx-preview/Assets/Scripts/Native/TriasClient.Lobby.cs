@@ -7,7 +7,7 @@ namespace Trias.Native
 {
     public sealed partial class TriasClient
     {
-        enum LobbyPage { Quick, Create, Join, Settings }
+        enum LobbyPage { Home, Quick, Create, Join, Pilot, Armory, Settings }
 
         readonly Dictionary<string, Texture2D> arenaCards = new Dictionary<string, Texture2D>();
         readonly List<string> lobbyControls = new List<string>(36);
@@ -15,7 +15,7 @@ namespace Trias.Native
         TriasWorld hangar;
         Avatar hangarPilot;
         string hangarKit, lobbyFocus, keyboardButton, lobbyHover;
-        bool hangarMale, hangarReady, lobbyDragging, hordeSupport;
+        bool hangarMale, hangarReady, hordeSupport;
         int previewFaction;
         float hangarStart, pilotSwitchAt, hangarYaw, hoverAt;
         static readonly string[] ModeTitles = { "Týmový boj", "Deathmatch", "Dominance", "Obléhání", "Vlajky", "Horda" };
@@ -62,13 +62,13 @@ namespace Trias.Native
         void SubmitLobby()
         {
             if (socket != null) return;
-            bool quick = lobbyPage == LobbyPage.Quick;
+            bool quick = lobbyPage == LobbyPage.Quick || lobbyPage == LobbyPage.Home;
             bool create = lobbyPage == LobbyPage.Create;
             if (create && string.IsNullOrWhiteSpace(roomCode)) roomCode = NewRoomCode();
             SaveLobby(!quick);
             string code = quick ? QuickRoom() : roomCode;
             Join(serverAddress,code,nickname,selectedMap,selectedMode,selectedPilot,quick || fillBots,
-                male: selectedMale, intent: create ? "create" : quick ? null : "join", hordeBots: selectedMode == "horde" && hordeSupport);
+                male: selectedMale, intent: create ? "stage" : quick ? null : "join", hordeBots: selectedMode == "horde" && hordeSupport);
             effects.InterfaceTone(socket == null ? "invalid" : "deploy");
         }
 
@@ -81,64 +81,77 @@ namespace Trias.Native
                 hangarReady = true;
                 hangarStart = now;
             }
-            if (visualEffects <= .01f)
+            LoadOrbitalPlate();
+            SetGalleryActive();
+            if (LowCostHangar)
             {
                 if (hangar != null && hangar.Root.gameObject.activeSelf) hangar.Root.gameObject.SetActive(false);
                 return;
             }
             if (hangar == null)
-                hangar = new TriasWorld(catalog.maps[0],catalog,"tdm",view,true);
+                hangar = new TriasWorld(catalog.maps[0],catalog,"tdm",view,true,orbitalPlate);
             if (!hangar.Root.gameObject.activeSelf) hangar.Root.gameObject.SetActive(true);
-            string key = selectedPilot + "-" + previewFaction;
-            if (hangarPilot == null || hangarKit != key || hangarMale != selectedMale)
+            if (InGallery)
+            {
+                if (hangarPilot != null) hangarPilot.Root.gameObject.SetActive(false);
+                UpdateGallery(now);
+                hangar.AnimateHangar(now-hangarStart,cameraMotion*visualEffects);
+                return;
+            }
+            if (hangarPilot == null || hangarKit != selectedPilot || hangarFaction != previewFaction || hangarMale != selectedMale)
             {
                 if (hangarPilot != null)
                 {
                     hangarPilot.Root.gameObject.SetActive(false);
                     Destroy(hangarPilot.Root.gameObject);
                 }
-                hangarKit = key;
+                var pilot = Catalog.Find(catalog.pilots,selectedPilot);
+                hangarKit = selectedPilot;
+                hangarFaction = previewFaction;
+                hangar.SetHangarFaction(Catalog.Tint(catalog.teams[previewFaction].color));
                 hangarMale = selectedMale;
                 pilotSwitchAt = now;
-                var pilot = Catalog.Find(catalog.pilots,selectedPilot);
-                var row = WireValue.Parse($"[\"hangar\",\"{pilot.id}\",2,{previewFaction},0,\"{pilot.id}\",150,0,0,\"{pilot.weapon}\",[],0,0,0,0,-1,-1,0,-1.15,0.07,0,0,0,0,3.141592,0,0,0,0,0,0,null,\"{(selectedMale ? "male" : "female")}\"]");
-                hangarPilot = new Avatar(hangar,"hangar",row,hangar.TeamLight[previewFaction]);
-                hangarPilot.Accept(row,now);
+                hangarPilot = MakePreviewPilot(pilot,now);
             }
             float age = now - hangarStart;
             float motion = cameraMotion;
             float settle = 1 - Mathf.SmoothStep(0,1,(now - pilotSwitchAt)*4);
+            if (!hangarPilot.Root.gameObject.activeSelf) hangarPilot.Root.gameObject.SetActive(true);
             hangarPilot.Tick(now);
-            hangarPilot.Root.rotation = Quaternion.Euler(0,hangarYaw - 18 + motion*(8*settle + Mathf.Sin(age*.87f)*2.1f),0);
-            float ultrawide = Mathf.Clamp(view.aspect / (16f/9),.80f,1.48f);
-            float drift = Mathf.Sin(age*.21f)*.075f*motion;
-            Vector3 eye = new Vector3(.23f+drift,1.42f,4.14f);
-            view.transform.position = eye;
-            view.transform.LookAt(new Vector3(eye.x + .58f + (ultrawide-1)*1.85f,.25f,-1));
-            view.fieldOfView = 53;
+            float angle = selectedPilot switch { "bulwark" => -28, "wraith" => 24, "kestrel" => -34, _ => -14 };
+            hangarPilot.Root.rotation = Quaternion.Euler(0,hangarYaw + angle + motion*6*settle,0);
+            FrameHangar(now);
             hangar.AnimateHangar(age,motion * visualEffects);
+        }
+
+        Avatar MakePreviewPilot(Choice pilot,float now)
+        {
+            var row = WireValue.Parse($"[\"hangar\",\"{pilot.id}\",2,{previewFaction},0,\"{pilot.id}\",150,0,0,\"{pilot.weapon}\",[],0,0,0,0,-1,-1,0,-1.15,0.07,0,0,0,0,3.141592,0,0,0,0,0,0,null,\"{(selectedMale ? "male" : "female")}\"]");
+            var actor = new Avatar(hangar,"hangar",row,hangar.TeamLight[previewFaction]);
+            actor.Accept(row,now);
+            return actor;
         }
 
         void CloseHangar()
         {
             hangar?.Dispose();
+            if (orbitalPlate != null) Destroy(orbitalPlate);
+            orbitalPlate = null;
+            pilotGallery = weaponGallery = null;
+            galleryPilots = null;
+
+            inspectionRack.Clear();
+            framedPage = null;
             hangar = null;
             hangarPilot = null;
             hangarReady = false;
-            lobbyDragging = false;
         }
 
         void DrawLobby(float w,float h)
         {
-            if ((hangar == null || visualEffects <= .01f) && overlay != null)
-                GUI.DrawTexture(new Rect(0,0,w,h),overlay,ScaleMode.ScaleAndCrop);
-            float x = w*.5f - 591, y = h*.5f - 333;
-            Fill(new Rect(0,0,w,h),new Color(.021f,.029f,.050f,.25f));
-            DrawInsignia(new Vector2(x+34,y+57),29,Amber);
-            hudText.Draw(new Rect(x+76,y+10,475,88),"TRIAS",title);
-            Fill(new Rect(x,y+94,690,1),Subtle);
-            Fill(new Rect(x,y+94,136,2),Amber);
-
+            if (world == null && LowCostHangar && (orbitalPlate != null || overlay != null))
+                GUI.DrawTexture(new Rect(0,0,w,h),orbitalPlate != null ? orbitalPlate : overlay,ScaleMode.ScaleAndCrop);
+            float x = (w-1182)*.5f, y = (h-690)*.5f;
             if (Event.current.type == EventType.Layout)
             {
                 lobbyControls.Clear();
@@ -148,82 +161,51 @@ namespace Trias.Native
                      !string.IsNullOrEmpty(lobbyFocus) && !lobbyFocus.StartsWith("field.",StringComparison.Ordinal))
                 keyboardButton = lobbyFocus;
 
-            if (lobbyPage == LobbyPage.Settings)
-                DrawLobbySettings(x,y);
+            if (stagingState != null) DrawStaging(x,y);
+            else if (socket != null) DrawTransfer(x,y);
+            else if (lobbyPage == LobbyPage.Home)
+                DrawDeparture(x,y,w,h);
+            else if (InGallery) DrawGallery(x,y,w,h);
             else
             {
-                CornerPanel(new Rect(x,y+111,690,528),Amber);
-                bool free = socket == null;
-                GUI.enabled = free;
-                LobbyTab(x+16,y+126,"Rychlá hra",LobbyPage.Quick);
-                LobbyTab(x+237,y+126,"Vytvořit zápas",LobbyPage.Create);
-                LobbyTab(x+458,y+126,"Připojit se",LobbyPage.Join);
-                if (lobbyPage == LobbyPage.Join)
-                    DrawJoin(x,y);
-                else
-                    DrawMatchSetup(x,y);
-                DrawPilotDock(x+713,y+111);
-                GUI.enabled = true;
-                if (free)
-                {
-                    string label = lobbyPage == LobbyPage.Join ? "Připojit se k místnosti" :
-                        lobbyPage == LobbyPage.Create ? "Vytvořit a nasadit se" : "Nasadit se do rychlé hry";
-                    if (LobbyButton("deploy",new Rect(x+16,y+579,658,44),label,true)) SubmitLobby();
-                }
-                else
-                {
-                    hudText.Draw(new Rect(x+17,y+586,444,29),world == null ? "Spojuji se se serverem…" : "Čekám na stav zápasu…",section);
-                    if (LobbyButton("cancel",new Rect(x+510,y+579,164,44),"Zrušit",false))
-                    {
-                        Disconnect(null);
-                        effects.InterfaceTone("back");
-                    }
-                }
-                if (!string.IsNullOrEmpty(status) && free)
-                    hudText.Draw(new Rect(x+17,y+534,657,40),status,lobbyWrap);
-            }
-            DrawLobbyFooter(x,y+647);
-            HandleLobbyKeys();
-        }
+                bool briefing = lobbyPage == LobbyPage.Create || lobbyPage == LobbyPage.Quick;
+                float width = briefing || lobbyPage == LobbyPage.Settings || lobbyPage == LobbyPage.Join ? 690 : 452;
+                DrawManifest(x,y,width);
+                if (lobbyPage == LobbyPage.Settings) DrawLobbySettings(x,y);
+                else if (lobbyPage == LobbyPage.Join) DrawJoin(x,y);
+                else if (briefing) DrawMatchSetup(x,y);
 
-        void LobbyTab(float x,float y,string label,LobbyPage page)
-        {
-            if (!LobbyButton("tab."+page,new Rect(x,y,215,42),label,lobbyPage == page)) return;
-            lobbyPage = page;
-            status = null;
-            if (page == LobbyPage.Create) roomCode = NewRoomCode();
-            if (page == LobbyPage.Join) roomCode = PlayerPrefs.GetString("trias.room","");
-            effects.InterfaceTone("select");
+
+                if (briefing || lobbyPage == LobbyPage.Join)
+                {
+                    string action = lobbyPage == LobbyPage.Join ? "Připojit se k místnosti" :
+                        lobbyPage == LobbyPage.Create ? "Otevřít lobby a pozvat hráče" : "Nasadit se do rychlé hry";
+                    if (LobbyButton("deploy",new Rect(x+16,y+579,658,44),action,true)) SubmitLobby();
+                }
+                if (!string.IsNullOrEmpty(status) && lobbyPage != LobbyPage.Settings)
+                    hudText.Draw(new Rect(x+17,y+538,width-32,40),status,lobbyWrap);
+                DrawLobbyFooter(x,y+647);
+            }
+            HandleLobbyKeys();
         }
 
         void DrawMatchSetup(float x,float y)
         {
+            var arena = Array.Find(catalog.maps,map=>map.id==selectedMap);
+            if (arenaCards.TryGetValue(selectedMap,out var picture) && picture != null)
+                GUI.DrawTexture(new Rect(x+16,y+110,658,146),picture,ScaleMode.ScaleAndCrop);
+            Fill(new Rect(x+16,y+214,658,42),Plate);
+            hudText.Draw(new Rect(x+28,y+216,624,37),arena.label,heading);
             for (int i=0; i<catalog.maps.Length; i++)
             {
                 var map = catalog.maps[i];
-                Rect card = new Rect(x+16+i*165,y+186,158,121);
-                bool active = map.id == selectedMap;
-                if (LobbyButton("map."+map.id,card,null,active))
-                {
-                    selectedMap = map.id;
-                    if (!Supports(selectedMap,selectedMode)) selectedMode = "tdm";
-                    SaveLobby(false);
-                    effects.InterfaceTone("select");
-                }
-                if (arenaCards.TryGetValue(map.id,out var picture) && picture != null)
-                    GUI.DrawTexture(new Rect(card.x+2,card.y+3,card.width-4,85),picture,ScaleMode.ScaleAndCrop);
-                Fill(new Rect(card.x+2,card.y+82,card.width-4,3),active ? Amber : Subtle);
-                hudText.Draw(new Rect(card.x+7,card.y+89,143,26),map.label,section);
+                if (!LobbyButton("map."+map.id,new Rect(x+16+i*165,y+265,158,40),map.label,map.id==selectedMap)) continue;
+                effects.InterfaceTone("select");
+                selectedMap = map.id;
+                if (!Supports(selectedMap,selectedMode)) selectedMode = "tdm";
+                SaveLobby(false);
             }
-            var arena = Array.Find(catalog.maps,map=>map.id==selectedMap);
-            hudText.Draw(new Rect(x+16,y+314,651,25),arena.description,caption);
-            hudText.Draw(new Rect(x+16,y+339,651,24),selectedMap switch
-            {
-                "relay" => "ORBITÁLNÍ STANICE   ·   TDM / FFA / DOM / CTF / HORDA",
-                "foundry" => "TAVICÍ PROVOZ   ·   TDM / FFA / DOM / CTF",
-                "basin" => "TĚŽEBNÍ ÚDOLÍ   ·   TDM / FFA / DOM / CTF / OBLÉHÁNÍ",
-                _ => "ZELENÁ MINIPLANETA   ·   TDM / FFA / DOM / CTF"
-            },caption);
+            hudText.Draw(new Rect(x+16,y+310,658,36),arena.description,lobbyWrap);
             for (int i=0;i<catalog.modes.Length;i++)
             {
                 var game = catalog.modes[i];
@@ -237,14 +219,21 @@ namespace Trias.Native
                     SaveLobby(false);
                     effects.InterfaceTone("select");
                 }
-                DrawModeMark(new Vector2(box.x+15,box.y+16),i,selected?Amber:Subtle);
-                hudText.Draw(new Rect(box.x+27,box.y+4,75,24),game.@short,section);
-                hudText.Draw(new Rect(box.x+7,box.y+29,97,23),ModeTitles[i],caption);
+                DrawModeMark(new Vector2(box.x+15,box.y+16),i,selected?PorcelainInk:Chalk);
+                hudText.Draw(new Rect(box.x+27,box.y+4,75,24),game.@short,selected ? manifestInk : section);
+                hudText.Draw(new Rect(box.x+7,box.y+29,97,23),ModeTitles[i],selected ? manifestSmallInk : caption);
             }
+            hudText.Draw(new Rect(x+16,y+348,658,22),"Obléhání na Meridian Basin   /   Horda na Relay Station",caption);
             var modeChoice = Catalog.Find(catalog.modes,selectedMode);
             hudText.Draw(new Rect(x+16,y+437,658,37),modeChoice.description,lobbyWrap);
             bool horde = selectedMode == "horde";
             hudText.Draw(new Rect(x+16,y+475,318,22),horde ? "1–4 obránci · 8 vln" : selectedMode=="ffa" ? "Až 12 hráčů · každý za sebe" : "Až 12 hráčů · tři týmy po čtyřech",caption);
+            if (horde)
+            {
+                Fill(new Rect(x+704,y+444,478,166),Plate);
+                hudText.Draw(new Rect(x+723,y+457,438,39),"Obrana jádra",heading);
+                hudText.Draw(new Rect(x+723,y+510,438,84),"Mezi vlnami rozdělte společný šrot na opravy, barikády a věže. V radě hlasujte o podpoře pro další vlnu.",lobbyWrap);
+            }
             if (lobbyPage == LobbyPage.Quick)
                 hudText.Draw(new Rect(x+16,y+505,315,23),"Místnost " + QuickRoom(),caption);
             else
@@ -254,12 +243,14 @@ namespace Trias.Native
             }
             if (horde && LobbyButton("horde-bots",new Rect(x+349,y+498,201,32),hordeSupport ? "Boti brání jádro" : "Obrana bez botů",hordeSupport))
             {
+                effects.InterfaceTone("select");
                 hordeSupport = !hordeSupport;
                 SaveLobby(false);
             }
             if (!horde && lobbyPage == LobbyPage.Create &&
                 LobbyButton("bots",new Rect(x+349,y+498,201,32),fillBots ? "Boti zapnuti" : "Boti vypnuti",fillBots))
             {
+                effects.InterfaceTone("select");
                 fillBots = !fillBots;
                 SaveLobby(false);
             }
@@ -272,66 +263,15 @@ namespace Trias.Native
             hudText.Draw(new Rect(x+17,y+323,148,30),"Kód místnosti",section);
             roomCode = LobbyField("field.join",new Rect(x+17,y+357,389,45),roomCode,24);
             if (LobbyButton("join.invite",new Rect(x+422,y+357,247,45),"Z pozvánky",false))
+            {
                 ReceiveInvite(GUIUtility.systemCopyBuffer);
-            hudText.Draw(new Rect(x+18,y+434,637,39),"Pokročilé připojení a přezdívku najdeš v Nastavení.",caption);
+                effects.InterfaceTone(socket != null ? "deploy" : "invalid");
+            }
+            hudText.Draw(new Rect(x+18,y+425,637,28),"Server   /   "+serverAddress,section);
+            if (LobbyButton("join.server",new Rect(x+17,y+465,275,39),"Upravit připojení",false)) OpenStation(LobbyPage.Settings);
         }
 
         GUIStyle lobbyWrap;
-        void DrawPilotDock(float x,float y)
-        {
-            var pilot = Catalog.Find(catalog.pilots,selectedPilot);
-            var viewBox = new Rect(x,y,458,303);
-            Stroke(new Vector2(x,y+26),new Vector2(x,y),2,Amber);
-            Stroke(new Vector2(x,y),new Vector2(x+74,y),2,Amber);
-            if ((hangar == null || visualEffects <= .01f) && portraits != null)
-            {
-                int i = Array.FindIndex(catalog.pilots,value=>value.id==selectedPilot);
-                var crop = renderedPortraits ? new Rect(i*.25f,selectedMale?0:.5f,.25f,.5f) : new Rect(i*.25f,0,.25f,1);
-                GUI.DrawTextureWithTexCoords(new Rect(x+94,y+10,270,270),portraits,crop);
-            }
-            var evt = Event.current;
-            if (GUI.enabled && evt.button==0 && evt.type==EventType.MouseDown && viewBox.Contains(evt.mousePosition))
-            {
-                lobbyDragging = true;
-                evt.Use();
-            }
-            else if (evt.type==EventType.MouseUp) lobbyDragging = false;
-            else if (evt.type==EventType.MouseDrag && lobbyDragging)
-            {
-                hangarYaw = Mathf.Clamp(hangarYaw - evt.delta.x*.51f,-115,115);
-                evt.Use();
-            }
-            if (visualEffects > .01f) hudText.Draw(new Rect(x+11,y+271,260,23),"Tažením otočíš pilota",caption);
-            CornerPanel(new Rect(x,y+305,458,223),Amber);
-            hudText.Draw(new Rect(x+14,y+312,276,39),pilot.label,heading);
-            hudText.Draw(new Rect(x+15,y+351,428,36),Catalog.Find(catalog.weapons,pilot.weapon)?.label + "  ·  " + pilot.description,lobbyWrap);
-            if (LobbyButton("faction",new Rect(x+272,y+311,173,38),"Znak " + catalog.teams[previewFaction].name,false))
-            {
-                previewFaction = (previewFaction+1)%catalog.teams.Length;
-                effects.InterfaceTone("select");
-            }
-            DrawFaction(new Vector2(x+430,y+329),7,previewFaction,Catalog.Tint(catalog.teams[previewFaction].color));
-            for (int i=0;i<catalog.pilots.Length;i++)
-            {
-                var candidate = catalog.pilots[i];
-                if (!LobbyButton("pilot."+candidate.id,new Rect(x+12+i*110,y+386,105,47),candidate.label,pilot.id==candidate.id)) continue;
-                selectedPilot = candidate.id;
-                hangarYaw = 0;
-                SaveLobby(false);
-                effects.InterfaceTone("select");
-            }
-            if (LobbyButton("frame.f",new Rect(x+12,y+447,138,39),"Ženská verze",!selectedMale))
-            {
-                selectedMale = false;
-                SaveLobby(false);
-            }
-            if (LobbyButton("frame.m",new Rect(x+158,y+447,138,39),"Mužská verze",selectedMale))
-            {
-                selectedMale = true;
-                SaveLobby(false);
-            }
-        }
-
         void DrawLobbyFooter(float x,float y)
         {
             GUI.enabled = socket == null;
@@ -343,7 +283,7 @@ namespace Trias.Native
             }
             if (LobbyButton("settings",new Rect(x+424,y,150,41),"Nastavení",lobbyPage == LobbyPage.Settings))
             {
-                if (lobbyPage != LobbyPage.Settings) { returnToPage = lobbyPage; lobbyPage = LobbyPage.Settings; }
+                if (lobbyPage != LobbyPage.Settings) OpenStation(LobbyPage.Settings);
             }
             if (LobbyButton("exit",new Rect(x+584,y,106,41),"Ukončit",false))
             {
@@ -355,8 +295,8 @@ namespace Trias.Native
 
         void DrawLobbySettings(float x,float y)
         {
-            CornerPanel(new Rect(x,y+111,690,528),Amber);
-            hudText.Draw(new Rect(x+21,y+123,630,37),"Nastavení",heading);
+
+            hudText.Draw(new Rect(x+21,y+123,630,37),"Obraz, ovládání a zvuk",heading);
             DrawFeelOptions(new Rect(x+22,y+177,440,34));
             DisplayOptions(new Rect(x+480,y+201,190,34),true);
             if (LobbyButton("radio.test",new Rect(x+480,y+413,179,30),"Vyzkoušet rádio",false))
@@ -364,8 +304,8 @@ namespace Trias.Native
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
             if (LobbyButton("invite.install",new Rect(x+278,y+577,383,42),"Povolit klikací pozvánky",false))
                 RegisterWindowsInvites();
-            hudText.Draw(new Rect(x+22,y+619,635,19),status,caption);
 #endif
+            hudText.Draw(new Rect(x+22,y+624,635,19),status,caption);
             hudText.Draw(new Rect(x+21,y+480,630,34),"Pokročilé připojení",heading);
             hudText.Draw(new Rect(x+22,y+508,420,22),"Adresa herního serveru",caption);
             hudText.Draw(new Rect(x+460,y+508,190,22),"Přezdívka",caption);
@@ -376,26 +316,26 @@ namespace Trias.Native
 
         void CloseLobbySettings()
         {
-            lobbyPage = returnToPage;
+            SetStation(returnToPage);
             SaveLobby(false);
             effects.InterfaceTone("back");
         }
 
-        bool LobbyButton(string id,Rect box,string label,bool selected)
+        bool LobbyButton(string id,Rect box,string label,bool selected, bool customFace = false)
         {
             if (GUI.enabled && Event.current.type == EventType.Layout) lobbyControls.Add(id);
-            if (lobbyFocus == id)
+            if (!customFace && lobbyFocus == id)
             {
                 Fill(new Rect(box.x-2,box.y-2,box.width+4,box.height+4),Chalk);
             }
-            bool clicked = Preset(box,label,null,selected);
+            bool clicked = customFace ? GUI.Button(box,GUIContent.none,GUIStyle.none) : ManifestButton(box,label,selected);
             bool hover = GUI.enabled && box.Contains(Event.current.mousePosition);
             if (hover && lobbyHover != id)
             {
                 lobbyHover = id;
                 hoverAt = Time.unscaledTime;
             }
-            if (hover)
+            if (hover && !customFace)
             {
                 float amount = cameraMotion > .01f ? Mathf.Clamp01((Time.unscaledTime-hoverAt)*12) : 1;
                 Fill(new Rect(box.x+2,box.yMax-2,(box.width-4)*amount,1),selected ? Amber : Chalk);
@@ -410,7 +350,7 @@ namespace Trias.Native
 
         string LobbyField(string id,Rect box,string value,int max)
         {
-            if (Event.current.type == EventType.Layout) lobbyControls.Add(id);
+            if (GUI.enabled && Event.current.type == EventType.Layout) lobbyControls.Add(id);
             if (Event.current.type == EventType.MouseDown && box.Contains(Event.current.mousePosition)) lobbyFocus = id;
             GUI.SetNextControlName(id);
             if (GUI.GetNameOfFocusedControl()==id || lobbyFocus==id)
@@ -422,9 +362,19 @@ namespace Trias.Native
         {
             var evt = Event.current;
             if (evt.type != EventType.KeyDown) return;
-            if (evt.keyCode == KeyCode.Escape && lobbyPage == LobbyPage.Settings)
+            if (evt.keyCode == KeyCode.Escape && socket == null && lobbyPage == LobbyPage.Settings)
             {
                 CloseLobbySettings();
+                evt.Use();
+            }
+            else if (evt.keyCode == KeyCode.Escape && socket != null)
+            {
+                Disconnect(null);
+                evt.Use();
+            }
+            else if (evt.keyCode == KeyCode.Escape && lobbyPage != LobbyPage.Home)
+            {
+                OpenStation(LobbyPage.Home);
                 evt.Use();
             }
             else if (evt.keyCode == KeyCode.Tab && lobbyControls.Count > 0)

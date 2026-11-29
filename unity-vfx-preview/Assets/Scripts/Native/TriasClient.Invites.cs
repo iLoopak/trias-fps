@@ -81,6 +81,11 @@ namespace Trias.Native
                 Scheme = sessionEndpoint.Scheme == "wss" ? "https" : "http",
                 Path = "/join/" + room, Query = "", Fragment = ""
             };
+            // A loopback host cannot be shared with a second computer. Use the server's
+            // advertised LAN endpoint only when this client actually connected on loopback.
+            if (sessionEndpoint.IsLoopback && stagingState != null &&
+                System.Net.IPAddress.TryParse(stagingState["lan"].Text,out var lan) && !System.Net.IPAddress.IsLoopback(lan))
+                http.Host = lan.ToString();
             GUIUtility.systemCopyBuffer = direct
                 ? "trias://join/" + room + "?server=" + Uri.EscapeDataString(http.Uri.GetLeftPart(UriPartial.Authority))
                 : http.Uri.AbsoluteUri;

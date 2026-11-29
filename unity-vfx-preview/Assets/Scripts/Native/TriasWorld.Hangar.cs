@@ -6,8 +6,18 @@ namespace Trias.Native
     {
         Transform hangarCourier, hangarBeacon;
         Material hangarLamp;
+        Light pilotBounce;
+        Color hangarSignal = new Color(.66f,.87f,.88f);
 
-        void BuildHangar()
+        internal void SetHangarFaction(Color accent)
+        {
+            hangarSignal = Color.Lerp(Color.white,accent,.55f);
+            pilotBounce.color = Color.Lerp(new Color(.93f,.82f,.71f),accent,.22f);
+        }
+
+        Transform gateRotor;
+
+        void BuildHangar(Texture2D orbitalPlate)
         {
             if (orbitalSky != null)
             {
@@ -34,16 +44,41 @@ namespace Trias.Native
                     .localRotation = rib.localRotation;
                 Armor(rails,brass,new Vector3(side*3.15f,.12f,.09f),new Vector3(3.2f,.11f,.17f));
             }
-            Armor(rails,graphite,new Vector3(0,3.8f,0),new Vector3(8.7f,.46f,.64f));
-            Armor(rails,graphite,new Vector3(0,.35f,0),new Vector3(8,.46f,.42f));
-            for (int i = -4; i <= 4; i++)
-                Armor(rails,i%2 == 0 ? amber : hangarLamp,new Vector3(i*.73f,.57f,.23f),new Vector3(.37f,.043f,.04f),false);
-            var rigLight = Group(Root,"Pilot bounce",new Vector3(-1.3f,2.4f,1.4f)).gameObject.AddComponent<Light>();
-            rigLight.type = LightType.Point;
-            rigLight.color = Catalog.Tint("#edc097");
-            rigLight.intensity = 2.4f;
-            rigLight.range = 4;
-            rigLight.shadows = LightShadows.None;
+            if (orbitalPlate != null)
+            {
+                var vista = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                vista.name = "Distant orbital shipyard";
+                vista.transform.SetParent(Root,false);
+                vista.transform.localPosition = new Vector3(0,9,-83);
+                vista.transform.localRotation = Quaternion.Euler(0,180,0);
+                vista.transform.localScale = new Vector3(174,174*orbitalPlate.height/orbitalPlate.width,1);
+                vista.GetComponent<Collider>().enabled = false;
+                var surface = vista.GetComponent<MeshRenderer>();
+                var shader = Shader.Find("Unlit/Texture") ?? Shader.Find("Sprites/Default");
+                var matte = new Material(shader) { mainTexture = orbitalPlate };
+                Paint.Add(matte);
+                surface.sharedMaterial = matte;
+                surface.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                surface.receiveShadows = false;
+            }
+            // Three separated ceramic jaws expose the orbital horizon through their centre.
+            var bearing = Group(Root,"Launch aperture",new Vector3(-4,2.3f,-11));
+            bearing.localRotation = Quaternion.Euler(72,-26,23);
+            gateRotor = Group(bearing,"Phase gate race");
+            for (int i=0;i<3;i++)
+            {
+                var jaw = Group(gateRotor,"Ceramic jaw");
+                jaw.localRotation = Quaternion.Euler(0,i*120,0);
+                CeramicArc(jaw,graphite,Vector3.zero,new Vector3(4.6f,.52f,4.6f),103);
+                CeramicArc(jaw,Porcelain,Vector3.up*.32f,new Vector3(4.53f,.26f,4.53f),83);
+                CeramicArc(jaw,amber,Vector3.up*.19f,new Vector3(3.67f,.075f,3.67f),67);
+            }
+            pilotBounce = Group(Root,"Pilot bounce",new Vector3(-1.3f,2.4f,1.4f)).gameObject.AddComponent<Light>();
+            pilotBounce.type = LightType.Point;
+            pilotBounce.color = Catalog.Tint("#edc097");
+            pilotBounce.intensity = 2.4f;
+            pilotBounce.range = 4;
+            pilotBounce.shadows = LightShadows.None;
             var stand = Group(Root,"Deployment stand",new Vector3(-1.15f,.02f,0));
             Part(stand,graphite,Vector3.zero,new Vector3(1.38f,.04f,1.38f),PrimitiveType.Cylinder);
             for (int i=0;i<3;i++)
@@ -65,13 +100,14 @@ namespace Trias.Native
 
         internal void AnimateHangar(float age, float motion)
         {
+            if (gateRotor != null) gateRotor.localRotation = Quaternion.Euler(0,17+age*2.2f*motion,0);
             if (hangarCourier != null)
             {
                 hangarCourier.localPosition = new Vector3(8 + Mathf.Sin(age*.23f)*17*motion,9 + Mathf.Sin(age*.39f)*1.2f*motion,-44);
                 hangarCourier.localRotation = Quaternion.Euler(4,77 + Mathf.Sin(age*.24f)*12*motion,-9);
             }
             if (hangarBeacon != null)
-                hangarLamp.color = Color.Lerp(Catalog.Tint("#a9dde0"),Catalog.Tint("#628a94"),
+                hangarLamp.color = Color.Lerp(hangarSignal,hangarSignal*.68f,
                     (.5f + .5f*Mathf.Sin(age*2.7f))*motion*.58f);
         }
     }

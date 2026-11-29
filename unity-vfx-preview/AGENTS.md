@@ -3,7 +3,7 @@
 Use the local skills in [.agents/skills](.agents/skills) for changes to the native game.
 
 - Blender modeling, FBX, room geometry or nature kit production → [trias-blender-pipeline](.agents/skills/trias-blender-pipeline/SKILL.md).
-- Environment identity, lighting and terrain presentation → [trias-art-direction](.agents/skills/trias-art-direction/SKILL.md).
+- Departure hall, pilot and armory presentation, environment identity, lighting and terrain presentation → [trias-art-direction](.agents/skills/trias-art-direction/SKILL.md).
 - Visual fitting around authoritative geometry and traversal → [trias-level-design](.agents/skills/trias-level-design/SKILL.md).
 - Combat pacing, public arena state and cue readability → [trias-game-director](.agents/skills/trias-game-director/SKILL.md).
 - Movement rules, server input, snapshots and prediction parity → [trias-multiplayer](.agents/skills/trias-multiplayer/SKILL.md).

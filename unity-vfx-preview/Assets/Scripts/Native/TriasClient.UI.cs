@@ -6,8 +6,7 @@ namespace Trias.Native
 {
     public sealed partial class TriasClient
     {
-        Texture2D overlay, portraits;
-        bool renderedPortraits;
+        Texture2D overlay;
         Font displayFont, textFont;
         readonly HudText hudText = new HudText();
         readonly TextMemo linkText = new(), clockText = new(), duelText = new(), grenadeText = new(), promptText = new();

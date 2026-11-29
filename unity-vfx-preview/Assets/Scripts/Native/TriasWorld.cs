@@ -32,7 +32,7 @@ namespace Trias.Native
         readonly System.Random random = new System.Random(719);
         internal float Height(float x, float z) => Spec.terrain?.At(x, z) ?? (Spec.Shaft ? Spec.fallY - 2 : 0);
 
-        internal TriasWorld(ArenaSpec spec, Catalog catalog, string mode, Camera view, bool hangar = false)
+        internal TriasWorld(ArenaSpec spec, Catalog catalog, string mode, Camera view, bool hangar = false, Texture2D orbitalPlate = null)
         {
             Spec = spec;
             IsRelayArt = spec.id == "relay" && !hangar;
@@ -141,7 +141,7 @@ namespace Trias.Native
             }
             if (hangar)
             {
-                BuildHangar();
+                BuildHangar(orbitalPlate);
                 return;
             }
             if (Spec.Walkways) ConfigureLinkedRoutes();

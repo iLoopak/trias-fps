@@ -126,11 +126,20 @@ namespace Trias.Native
         {
             Fill(new Rect(0, 0, w, h), new Color(.018f,.035f,.055f,.82f));
             float x = w * .5f - 215, y = h * .5f - 87;
-            CornerPanel(new Rect(x, y, 430, 174), Amber);
-            hudText.Draw(new Rect(x + 18, y + 15, 394, 39), "Obnovuji spojení", heading);
-            hudText.Draw(new Rect(x + 18, y + 60, 394, 28), room + "  ·  " +
-                Mathf.CeilToInt(reconnectUntil - Time.unscaledTime) + " s", caption);
-            if (Preset(new Rect(x + 18, y + 109, 210, 40), "Zpět do lobby", null, false)) Disconnect(null);
+            Fill(new Rect(x,y,430,174),Plate);
+            Fill(new Rect(x+4,y,426,5),Amber);
+            hudText.Draw(new Rect(x+18,y+15,394,39),"Obnovuji spojení",heading);
+            hudText.Draw(new Rect(x+18,y+60,394,28),room + "  ·  " +
+                Mathf.CeilToInt(reconnectUntil - Time.unscaledTime) + " s",caption);
+            var evt = Event.current;
+            bool cancel = evt.type == EventType.KeyDown && (evt.keyCode == KeyCode.Escape ||
+                evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter);
+            if (cancel) evt.Use();
+            if (ManifestButton(new Rect(x+18,y+109,210,40),"Zpět do hangáru",true) || cancel)
+            {
+                Disconnect(null);
+                effects.InterfaceTone("back");
+            }
         }
     }
 }
