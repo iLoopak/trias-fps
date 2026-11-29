@@ -13,6 +13,8 @@ namespace Trias.Native
     //   -trias-capture <dir>      saves a gameplay screenshot every 8 s while in a match
     //   -trias-quit-after <s>     quits the player after that many seconds
     //   -trias-uncapped           disables vsync and the frame cap so the log shows real frame cost
+    //   -trias-hull-snapshots     draws vehicles straight from snapshots, the behaviour before wave 20 (A/B baseline)
+    //   -trias-display-cycle <dir> applies every window mode and resolution step in the lobby, logs and captures each
     //   -trias-no-capture         overrides -trias-capture (screenshots stall the main thread ~150 ms)
     //   -trias-autopilot          while alive, sprints, weaves, turns, jumps and dodges through the normal input
     //                             path, so movement, Momentum Chain and first-person motion are in the measured load
@@ -23,6 +25,7 @@ namespace Trias.Native
         float shadowDistanceOverride; int shadowCascadesOverride, msaaOverride = -1;
         readonly List<float> gpuSamples = new(), renderSamples = new();
         float remoteError, remoteShown, remoteServer, localError, lastShownSpeed = -1; int remoteSamples, localSamples;
+        float hullError, hullShown, hullServer; int hullSamples;
         // Hitch attribution from FrameTimingManager (Frame Timing Stats is on in Player Settings): which of
         // main thread, render thread, GPU or presentation overran on each frame over 25 ms.
         readonly FrameTiming[] frameTimings = new FrameTiming[4];
@@ -91,6 +94,8 @@ namespace Trias.Native
             }
             InitViewDiagnostics(args);
             InitCombatLab(args);
+            InitDisplayCycle(args);
+            hullSnapshots = Array.IndexOf(args, "-trias-hull-snapshots") >= 0;
             if (Array.IndexOf(args, "-trias-uncapped") >= 0) uncapped = true;
             if (Array.IndexOf(args, "-trias-no-capture") >= 0) capturePath = null;
             if (Array.IndexOf(args, "-trias-autopilot") >= 0) autopilot = true;
@@ -121,6 +126,7 @@ namespace Trias.Native
             if (cleanView) visor.Intensity = 0;
             DriveSweep(now, Time.unscaledDeltaTime);
             UpdateCombatLab(now);
+            UpdateDisplayCycle(now);
             if (audioPath != null) AudioTap.Attach(FindAnyObjectByType<AudioListener>());
             UpdateBurst(now);
             if (world == null || own == null) { frameSamples.Clear(); nextFrameReport = now + 10; nextCapture = now + 6; return; }
@@ -185,6 +191,18 @@ namespace Trias.Native
                         remoteShown += actor.ShownSpeed; remoteServer += actor.ServerSpeed;
                         remoteSamples++;
                     }
+                // Other players' hulls: the same measure, for every driven hull we do not drive ourselves.
+                foreach (var pair in vehicles)
+                {
+                    var hull = pair.Value;
+                    if (hull.Row == null || hull.Row[4].Text == null || hull.Row[5].Int <= 0 || pair.Key == own[16].Int) continue;
+                    if (hull.ServerSpeed > 3 && hull.ServerSpeed < 40)
+                    {
+                        hullError += Mathf.Abs(hull.ShownSpeed - hull.PreviousShownSpeed) / hull.ServerSpeed;
+                        hullShown += hull.ShownSpeed; hullServer += hull.ServerSpeed;
+                        hullSamples++;
+                    }
+                }
                 if (now >= nextFrameReport) FlushFrames(now);
             }
             if (capturePath != null && now >= nextCapture)
@@ -299,12 +317,14 @@ namespace Trias.Native
             double main = mainThread.Valid && mainThread.LastValue > 0 ? mainThread.LastValue * 1e-6 : -1;
             int renderers = FindObjectsByType<Renderer>(FindObjectsSortMode.None).Length;
             File.AppendAllText(frameLogPath, string.Format(CultureInfo.InvariantCulture,
-                "{0} frames={1} median_ms={2:F2} p95_ms={3:F2} p99_ms={4:F2} max_ms={5:F2} main_ms={6:F2} unfocused={7} renderers={8} gc_mb={9:F0} spikes25={12} spikes_gc={13} gc_runs={14} local_judder={18:F1}% remote_judder={15:F1}% remote_speed={16:F1}/{17:F1} {10}x{11}\n",
+                "{0} frames={1} median_ms={2:F2} p95_ms={3:F2} p99_ms={4:F2} max_ms={5:F2} main_ms={6:F2} unfocused={7} renderers={8} gc_mb={9:F0} spikes25={12} spikes_gc={13} gc_runs={14} local_judder={18:F1}% remote_judder={15:F1}% remote_speed={16:F1}/{17:F1} remote_hull_judder={19:F1}% remote_hull_speed={20:F1}/{21:F1} remote_hull_samples={22} {10}x{11}\n",
                 world.Spec.id, frameSamples.Count, At(.5f), At(.95f), At(.99f), frameSamples[^1], main, unfocusedFrames,
                 renderers, gcMemory.Valid ? gcMemory.LastValue / 1048576.0 : -1, Screen.width, Screen.height,
                 spikeFrames, spikesWithGc, collections, remoteSamples > 0 ? remoteError / remoteSamples * 100 : -1,
-                remoteShown / Mathf.Max(1, remoteSamples), remoteServer / Mathf.Max(1, remoteSamples), localSamples > 0 ? localError / localSamples * 100 : -1));
+                remoteShown / Mathf.Max(1, remoteSamples), remoteServer / Mathf.Max(1, remoteSamples), localSamples > 0 ? localError / localSamples * 100 : -1,
+                hullSamples > 0 ? hullError / hullSamples * 100 : -1, hullShown / Mathf.Max(1, hullSamples), hullServer / Mathf.Max(1, hullSamples), hullSamples));
             remoteError = remoteShown = remoteServer = localError = 0; remoteSamples = localSamples = 0;
+            hullError = hullShown = hullServer = 0; hullSamples = 0;
             var parts = new List<string>();
             foreach (var pair in allocatedBy) parts.Add($"{pair.Key}={pair.Value / 10240}");
             File.AppendAllText(frameLogPath, string.Format(CultureInfo.InvariantCulture,

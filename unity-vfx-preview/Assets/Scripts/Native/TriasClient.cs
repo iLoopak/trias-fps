@@ -23,7 +23,6 @@ namespace Trias.Native
         readonly Dictionary<int, ProjectileArt> projectiles = new Dictionary<int, ProjectileArt>();
         readonly Stack<ProjectileArt> riftReserve = new Stack<ProjectileArt>(8);
         readonly Stack<ProjectileArt> grenadeReserve = new Stack<ProjectileArt>(8);
-        readonly Dictionary<int, (Transform body, Transform gun)> vehicles = new Dictionary<int, (Transform, Transform)>();
         readonly HashSet<string> present = new HashSet<string>();
         readonly HashSet<int> visibleOrbs = new HashSet<int>();
         readonly List<string> removed = new List<string>();
@@ -701,19 +700,7 @@ namespace Trias.Native
                 }
                 world.SetFlag(i,at,status,heading);
             }
-            foreach (var vehicle in frame["vehicles"].Items)
-            {
-                int index = vehicle[1].Int;
-                if (!vehicles.TryGetValue(index, out var mesh))
-                {
-                    var body = TriasModels.Vehicle(world, vehicle[2].Text == "bastion", vehicle[3].Int, out var gun);
-                    mesh = (body, gun); vehicles[index] = mesh;
-                }
-                mesh.body.gameObject.SetActive(vehicle[5].Int > 0);
-                mesh.body.SetPositionAndRotation(new Vector3(vehicle[7].Float, .05f, vehicle[8].Float),
-                    Quaternion.Euler(0, (vehicle[9].Float + Mathf.PI) * Mathf.Rad2Deg, 0));
-                mesh.gun.rotation = Quaternion.Euler(-vehicle[11].Float * Mathf.Rad2Deg, (vehicle[10].Float + Mathf.PI) * Mathf.Rad2Deg, 0);
-            }
+            SyncVehicles(frame, Time.unscaledTime);
             foreach (var pilot in pilots.Values)
             {
                 int id = pilot.Row[15].Int;
@@ -1132,6 +1119,7 @@ namespace Trias.Native
                     Chase(display + Vector3.up * 1.11f, Quaternion.Euler(0, yaw, 0) * Vector3.forward, 2.1f, .87f);
                 }
             }
+            DrawVehicles(now);
         }
 
         void Chase(Vector3 focus, Vector3 direction, float depth, float rise, bool smooth = true, bool clearCorners = false)

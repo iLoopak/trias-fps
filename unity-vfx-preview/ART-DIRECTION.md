@@ -512,6 +512,22 @@ Přejímka v nativní macOS verzi při 1280 × 720 ověřila všech 135 aktivní
 - **Boj v labu (after-4):** okamžitá eliminace 17/17, zahozené zvuky potvrzení 4 ze 126. Snímkování je v šumu (p95 17,60 ms proti 17,47 ms v after-3), žádná výjimka v žádném běhu. `ViewStabilityCheck` 47/47.
 
 **Zbývající slabiny.**
-- Vzdálená vozidla ostatních hráčů se dál vykreslují přímo ze snímků 30 Hz (`SyncWorld`), stejně jako dřív vlastní kamera; zasloužila by stejný posun.
-- Dál platí playtest bod z vlny 18 (pocit, rozpoznání, poslech). Volba rozlišení a režimu v menu chybí.
+- Vzdálená vozidla ostatních hráčů se dál vykreslují přímo ze snímků 30 Hz (`SyncWorld`), stejně jako dřív vlastní kamera; zasloužila by stejný posun. Řeší vlna 20, která navíc zjistila, že skokově se kreslil i vlastní trup.
+- Dál platí playtest bod z vlny 18 (pocit, rozpoznání, poslech). Volba rozlišení a režimu v menu chybí (doplněno ve vlně 20).
+
+**Dvacátá vlna (navazuje na PR #22: vozidla ostatních, vlastní trup, volba zobrazení).** Důkazy jsou v `output/wave20/` (`report.md`, logy, `trace.csv`, snímky `display/` a `pause/`). Stejný stroj, Meridian (`basin`) s boty, kteří sami jezdí. Dvě prokládané série po čtyřech bězích (nový, základ, základ, nový a pak obráceně). Základ je stejný build s `-trias-hull-snapshots`, tedy kreslení trupů přímo ze snímků jako ve vlně 19. Nikdo zatím nehrál.
+- **Vozidla ostatních hráčů** se teď pohybují stejně jako vzdálení piloti (`HullArt`, `TriasClient.Vehicles.cs`). Každý snímek začne úsek od místa, kde byl trup naposledy vykreslen, k novému snímku, a to po dobu naměřeného rozestupu paketů. Opožděný snímek se překlene nejvýš 45 ms podle kurzu a rychlosti ze snímku. Server o ničem z toho neví a nic se neposílá navíc.
+  - Judder jízdy cizích trupů (změna zobrazené rychlosti z obrázku na obrázek vůči rychlosti na serveru, nad 3 m/s) klesl ze 176–199 % na 13,6–15,7 %. Dřív trup v 60 fps střídavě jel a stál.
+- **Vlastní trup** se ve vlně 19 dál kreslil skokově ze snímků, i když se chase kamera už posouvala plynule; vlna 19 to neměřila. Teď dostane přesně stejný posun od snímku jako pohled a zatáčí rychlostí z posledních dvou snímků na stejných hodinách kroku, takže v záběru drží pevně.
+  - Posun trupu v záběru z obrázku na obrázek (p95): rovně 0,8–2,3 cm proti 16,7–36,5 cm, v zatáčce 3,3–8,0 cm proti 21,2–37,6 cm, s turbem 1,5–3,8 cm proti 22,3–47,7 cm. Maximum 4–5 m je v obou variantách stejné; jde o nástup a o kameru, která se zkrátí o zeď.
+  - Judder kamery při jízdě vyšel v nových bězích v průměru o 3–7 bodů výš (rovně 7,5–15,0 % proti 4,1–9,9 %, s turbem 11,7–23,1 % proti 9,4–17,1 %). Kamera ale na kreslení trupu nezávisí: trupy nemají kolidery (`TriasWorld` je maže) a `local_judder` počítaný jen z polohy oka vyšel ve stejných bězích taky výš (20,0–26,4 % proti 13,4–23,0 %). Rozdíl tedy beru jako rozptyl mezi běhy, ne jako výsledek; jednotlivá 10s okna jednoho běhu kolísají mezi 3 a 35 %.
+  - Snímkování bez rozdílu: zmeškaná obnovení 0,29–0,70 % (nový) proti 0,17–0,19 % (základ) v první sérii, kde nové běhy začínaly při vyšší zátěži, a 0,32–0,39 % proti 0,36–0,41 % v obrácené druhé sérii. Všechna zmeškaná obnovení byla třídy `present`, tedy práce snímku se do intervalu vešla.
+- **Volba zobrazení** je v pauze i v nastavení lobby (`TriasClient.Display.cs`): Okno / Celá obrazovka (bez rámečku) a čtyři stupně rozlišení: 100, 83, 67 a 50 % displeje, v okně nejvýš 90 %, aby se vešel titulek. Volbu si pamatuje Unity ve vlastních PlayerPrefs. `-trias-display-cycle` prošel v lobby i v pauze všech osm kombinací a obrazovka pokaždé hlásila přesně požadovaný režim a velikost (např. 1470 × 924 FullScreenWindow, 2646 × 1662 Windowed). Nižší stupně řeší těsnou rezervu GPU v nativním rozlišení z vlny 19, ale jejich snímkování jsem zvlášť neměřil, kromě polovičního rozlišení z vlny 19 (0,05 %).
+- **Oprava lobby:** řádek Týmové rádio v nastavení lobby se překrýval s nadpisem Pokročilé připojení. Blok připojení je teď o 28 px níž.
+- Neplatný pokus: první série běžela s `TRIAS_VIEW_ARENA=meridian` (Meridian má id `basin`). Zastavil jsem ji dřív, než první běh začal, a nic z ní se nepočítá.
+- `ViewStabilityCheck` 47/47, `npm test` 114/114, žádná výjimka v žádném běhu.
+
+**Zbývající slabiny.**
+- Judder kamery při jízdě kolísá mezi běhy 4–23 %; malou změnu kamery vozidla tímhle měřením nepoznáme. Potřeboval by delší nebo deterministickou trasu.
+- Jak trupy působí na oko, jak se ovládá výběr rozlišení a jak vypadá zvětšený obraz z nižšího stupně, posoudí jen hráč. Dál platí playtest bod z vlny 18 (pocit, rozpoznání, poslech).
 

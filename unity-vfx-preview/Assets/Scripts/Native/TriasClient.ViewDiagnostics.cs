@@ -31,6 +31,7 @@ namespace Trias.Native
         float echoDue = -1, boardPress;
         int echoFired, echoSwapped;
         Vector3 lastCamera = new(float.NaN, 0, 0); float lastCameraSpeed = -1;
+        Vector3 lastHullInView = new(float.NaN, 0, 0);
         int fpsTarget = -1;
         string burstPath, sweepPhase = "play", windowRequest, frameTracePath;
         bool windowApplied; float windowScale = 1;
@@ -43,7 +44,9 @@ namespace Trias.Native
         {
             internal readonly List<float> Offset = new(), Jump = new(), Lag = new();
             internal float Roll, FovMin = 999, FovMax, ReticleRange, CameraJudder, CameraSpeed;
-            internal int CameraSamples;
+            internal int CameraSamples, HullSamples;
+            internal float HullJudder;
+            internal readonly List<float> HullJump = new();
             internal int Frames;
         }
 
@@ -270,6 +273,20 @@ namespace Trias.Native
                 stats.CameraSamples++;
             }
             lastCamera = camera; lastCameraSpeed = cameraSpeed;
+            // The hull we drive, as the chase camera frames it: how far it moves in view space from one frame to the
+            // next (0 when it rides rigidly with the camera), and how evenly it moves over the ground.
+            if (own[16].Int >= 0 && own[6].Int > 0 && vehicles.TryGetValue(own[16].Int, out var driven))
+            {
+                Vector3 inView = view.transform.InverseTransformPoint(driven.Position);
+                if (!float.IsNaN(lastHullInView.x)) stats.HullJump.Add((inView - lastHullInView).magnitude * 100);
+                lastHullInView = inView;
+                if (driven.ShownSpeed > 2 && driven.PreviousShownSpeed > 2 && driven.ShownSpeed < 60)
+                {
+                    stats.HullJudder += Mathf.Abs(driven.ShownSpeed - driven.PreviousShownSpeed) / (.5f * (driven.ShownSpeed + driven.PreviousShownSpeed));
+                    stats.HullSamples++;
+                }
+            }
+            else lastHullInView = new Vector3(float.NaN, 0, 0);
             if (burstIndex >= 0 && burstIndex < burstReticle.Length) burstReticle[burstIndex] = (drawn - new Vector2(w / 2, h / 2)) * scale;
         }
 
@@ -296,14 +313,16 @@ namespace Trias.Native
                 if (s.Frames < 10) continue;
                 float mean = 0; foreach (var v in s.Offset) mean += v; mean /= s.Offset.Count;
                 File.AppendAllText(frameLogPath, string.Format(CultureInfo.InvariantCulture,
-                    "  view {0} frames={1} reticle_off_px mean={2:F1} p95={3:F1} max={4:F1} reticle_jump_px p50={5:F1} p95={6:F1} max={7:F1} eye_ahead_cm p50={8:F1} p95={9:F1} roll_max={10:F2} fov={11:F1}-{12:F1} aim_m={13:F1} cam_judder={14:F1}% cam_speed={15:F1} cam_samples={16}\n",
+                    "  view {0} frames={1} reticle_off_px mean={2:F1} p95={3:F1} max={4:F1} reticle_jump_px p50={5:F1} p95={6:F1} max={7:F1} eye_ahead_cm p50={8:F1} p95={9:F1} roll_max={10:F2} fov={11:F1}-{12:F1} aim_m={13:F1} cam_judder={14:F1}% cam_speed={15:F1} cam_samples={16} hull_jump_cm p50={17:F1} p95={18:F1} max={19:F1} hull_judder={20:F1}% hull_samples={21}\n",
                     pair.Key, s.Frames, mean, P(s.Offset, .95f), P(s.Offset, 1), P(s.Jump, .5f), P(s.Jump, .95f), P(s.Jump, 1),
                     P(s.Lag, .5f), P(s.Lag, .95f), s.Roll, s.FovMin, s.FovMax, s.ReticleRange / s.Frames,
-                    s.CameraSamples > 0 ? s.CameraJudder / s.CameraSamples * 100 : -1, s.CameraSpeed / Mathf.Max(1, s.CameraSamples), s.CameraSamples));
+                    s.CameraSamples > 0 ? s.CameraJudder / s.CameraSamples * 100 : -1, s.CameraSpeed / Mathf.Max(1, s.CameraSamples), s.CameraSamples,
+                    P(s.HullJump, .5f), P(s.HullJump, .95f), P(s.HullJump, 1), s.HullSamples > 0 ? s.HullJudder / s.HullSamples * 100 : -1, s.HullSamples));
             }
             phaseStats.Clear();
             lastReticle = new Vector2(float.NaN, float.NaN);
             lastCamera = new Vector3(float.NaN, 0, 0);
+            lastHullInView = new Vector3(float.NaN, 0, 0);
             if (sweepEcho || sweepVehicle)
                 File.AppendAllText(frameLogPath, string.Format(CultureInfo.InvariantCulture, "  sweep echo_fired={0} echo_swapped={1} driving={2}\n",
                     echoFired, echoSwapped, own != null && own[16].Int >= 0 ? 1 : 0));

@@ -310,9 +310,9 @@ namespace Trias.Native
 
         void PaintPause(float w, float h)
         {
-            float x = w / 2 - 242, y = h / 2 - 238;
+            float x = w / 2 - 242, y = h / 2 - 268;
             Fill(new Rect(0,0,w,h),new Color(.012f,.024f,.041f,.80f));
-            CornerPanel(new Rect(x, y, 484, 507), Amber);
+            CornerPanel(new Rect(x, y, 484, 567), Amber);
             DrawInsignia(new Vector2(x + 37, y + 35), 17, Amber);
             hudText.Draw(new Rect(x + 62, y + 16, 388, 38), "Nastavení", heading);
             if (!practiceRoom && Preset(new Rect(x + 278, y + 20, 184, 32),
@@ -321,11 +321,12 @@ namespace Trias.Native
             hudText.Draw(new Rect(x + 24, y + 64, 436, 27), state["directorBots"].Bool
                 ? "Online zápas běží dál  ·  Dynamické hlídky aktivní" : "Online zápas běží dál", caption);
             DrawFeelOptions(new Rect(x + 22,y + 94,440,34));
+            DisplayOptions(new Rect(x + 22,y + 394,440,34));
             bool waitingInvite = pendingInviteServer != null;
-            if (Preset(new Rect(x + 22, y + 397, waitingInvite ? 207 : 440, 39), "Zpět do zápasu", null, true)) Capture(true);
-            if (waitingInvite && Preset(new Rect(x + 239, y + 397, 223, 39), "Přijmout pozvánku", null, false)) EnterInvite();
-            if (Preset(new Rect(x + 22, y + 442, 440, 35), "Opustit místnost", null, false)) Disconnect(null);
-            hudText.Draw(new Rect(x + 24, y + 480, 430, 22), "Q úhyb  ·  " + echoActivation + " ozvěna  ·  R přebít  ·  E použít", caption);
+            if (Preset(new Rect(x + 22, y + 457, waitingInvite ? 207 : 440, 39), "Zpět do zápasu", null, true)) Capture(true);
+            if (waitingInvite && Preset(new Rect(x + 239, y + 457, 223, 39), "Přijmout pozvánku", null, false)) EnterInvite();
+            if (Preset(new Rect(x + 22, y + 502, 440, 35), "Opustit místnost", null, false)) Disconnect(null);
+            hudText.Draw(new Rect(x + 24, y + 540, 430, 22), "Q úhyb  ·  " + echoActivation + " ozvěna  ·  R přebít  ·  E použít", caption);
         }
 
         void DrawFeelOptions(Rect box)
