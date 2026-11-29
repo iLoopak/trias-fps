@@ -97,8 +97,10 @@ namespace Trias.Native
 
         // -trias-display-cycle <dir>: in the lobby settings (or, with -trias-invite, in the match's pause menu), applies every mode and resolution step in turn, logs what the
         // screen reports 1.5 s later (display.log) and saves the settings page for each, then quits. Development check.
+        // -trias-display-view: in the match, without the pause menu; each step holds 3 s and appends its case to display.ready
+        // after 1.5 s, so an outside `screencapture` can record what the display actually shows (the system's upscale).
         string displayCyclePath;
-        bool displayCycleMatch;
+        bool displayCycleMatch, displayCycleView, displayCycleReady;
         int displayCycleIndex = -1;
         float displayCycleAt;
 
@@ -109,6 +111,7 @@ namespace Trias.Native
             if (displayCyclePath == null) return;
             // With an invite the cycle runs in the match's pause menu instead of the lobby.
             displayCycleMatch = System.Array.IndexOf(args, "-trias-invite") >= 0;
+            displayCycleView = displayCycleMatch && System.Array.IndexOf(args, "-trias-display-view") >= 0;
             Directory.CreateDirectory(displayCyclePath);
             File.WriteAllText(Path.Combine(displayCyclePath, "display.log"), "case,fullscreen,step,requested,mode,screen,display\n");
         }
@@ -119,10 +122,15 @@ namespace Trias.Native
             if (displayCycleMatch)
             {
                 if (world == null || own == null || own[6].Int <= 0) return;
-                if (captured) Capture(false);
+                if (captured && !displayCycleView) Capture(false);
             }
             else if (world != null) return;
             else lobbyPage = LobbyPage.Settings;
+            if (displayCycleView && displayCycleIndex >= 0 && !displayCycleReady && now >= displayCycleAt - 1.5f)
+            {
+                displayCycleReady = true;
+                File.AppendAllText(Path.Combine(displayCyclePath, "display.ready"), displayCycleIndex + "\n");
+            }
             if (displayCycleIndex >= 0 && now < displayCycleAt) return;
             if (displayCycleIndex >= 0)
             {
@@ -133,12 +141,13 @@ namespace Trias.Native
                 File.AppendAllText(Path.Combine(displayCyclePath, "display.log"), string.Format(CultureInfo.InvariantCulture,
                     "{0},{1},{2},{3}x{4},{5},{6}x{7},{8}x{9}\n", displayCycleIndex, fullscreen ? 1 : 0, step, width, height,
                     Screen.fullScreenMode, Screen.width, Screen.height, info.width, info.height));
-                StartCoroutine(CaptureFrame(Path.Combine(displayCyclePath, $"{(displayCycleMatch ? "pause" : "settings")}-{(fullscreen ? "full" : "window")}-{step}.png")));
+                StartCoroutine(CaptureFrame(Path.Combine(displayCyclePath, $"{(displayCycleView ? "view" : displayCycleMatch ? "pause" : "settings")}-{(fullscreen ? "full" : "window")}-{step}.png")));
             }
             displayCycleIndex++;
             if (displayCycleIndex >= DisplayScales.Length * 2) { displayCyclePath = null; Application.Quit(); return; }
             ApplyDisplay(displayCycleIndex / DisplayScales.Length == 1, displayCycleIndex % DisplayScales.Length);
-            displayCycleAt = now + 1.5f;
+            displayCycleAt = now + (displayCycleView ? 3f : 1.5f);
+            displayCycleReady = false;
         }
     }
 }

@@ -13,7 +13,7 @@ namespace Trias.Native
     //   -trias-clean-view         diagnostic baseline: no cosmetic camera motion, weapon sway or inertia,
     //                             no dynamic FOV and no atmosphere (bloom, fog, shafts); occlusion stays
     //   -trias-fps <n>            disables vsync and caps the frame rate at n
-    //   -trias-burst <dir>        saves 8 consecutive full frames from the middle of selected sweep phases
+    //   -trias-burst <dir>        saves 8 consecutive frames (central 960 × 540) from the middle of rotate, strafe, track, run and the drive phases
     //   -trias-sweep-echo         a 12 s cycle of "still" and "echo" (the run movement); after each dodge it fires from the Combat
     //                             Echo and, when the server allows recall (TRIAS_ECHO_RECALL=1), swaps to it
     //   -trias-sweep-vehicle      the sweep walks to the nearest free vehicle and boards it ("board"), then drives
@@ -342,7 +342,8 @@ namespace Trias.Native
         void UpdateBurst(float now)
         {
             if (burstPath == null || !sweep || burstIndex >= 0) return;
-            if (sweepPhase != "rotate" && sweepPhase != "strafe" && sweepPhase != "track" && sweepPhase != "run") return;
+            if (sweepPhase != "rotate" && sweepPhase != "strafe" && sweepPhase != "track" && sweepPhase != "run"
+                && sweepPhase != "drive" && sweepPhase != "drive-turn" && sweepPhase != "drive-boost") return;
             if (burstTaken.Contains(sweepPhase) || now - sweepFirst < 20) return;
             float local = Mathf.Repeat(now - sweepStarted, 4);
             if (local < 1.6f || local > 2.4f) return;
