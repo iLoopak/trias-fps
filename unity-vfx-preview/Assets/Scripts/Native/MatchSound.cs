@@ -43,6 +43,21 @@ namespace Trias.Preview
             return Clip(name, data, 1);
         }
 
+        // Critical (headshot) accent: a short glassy ping above the weapon reports (2.6 and 3.9 kHz partials and a
+        // click), so it separates by frequency instead of by loudness.
+        internal static AudioClip Accent(string name, float duration, float pitch)
+        {
+            var samples = new float[Mathf.CeilToInt(Rate * duration)];
+            for (int i = 0; i < samples.Length; i++)
+            {
+                float t = (float)i / Rate;
+                float ping = (.55f * Mathf.Sin(Cycle * pitch * t) + .30f * Mathf.Sin(Cycle * pitch * 1.5f * t)) * Mathf.Exp(-t * 38);
+                float click = Mathf.Sin(Cycle * pitch * 2.4f * t) * Mathf.Exp(-t * 420) * .5f;
+                samples[i] = (ping + click) * Mathf.Clamp01(t * 2400) * Mathf.Clamp01((duration - t) * 160) * .8f;
+            }
+            return Clip(name, samples, 1);
+        }
+
         internal static AudioClip Mechanism(string name, float duration, float body, float air, float metal, bool latch = false)
         {
             var samples = new float[Mathf.CeilToInt(Rate * duration)];

@@ -23,7 +23,6 @@ namespace Trias.Native
         readonly Dictionary<int, ProjectileArt> projectiles = new Dictionary<int, ProjectileArt>();
         readonly Stack<ProjectileArt> riftReserve = new Stack<ProjectileArt>(8);
         readonly Stack<ProjectileArt> grenadeReserve = new Stack<ProjectileArt>(8);
-        readonly Dictionary<int, (Transform body, Transform gun)> vehicles = new Dictionary<int, (Transform, Transform)>();
         readonly HashSet<string> present = new HashSet<string>();
         readonly HashSet<int> visibleOrbs = new HashSet<int>();
         readonly List<string> removed = new List<string>();
@@ -52,6 +51,20 @@ namespace Trias.Native
 
         void SnapDisplay() { peek = predicted; display = predicted.Position; correction = Vector3.zero; stepAt = -1; }
 
+        // Driving: the client does not predict the hull, so without this the view stood still between 30 Hz
+        // snapshots and the correction fade dragged it forward (camera judder 23-27 %). The view now moves from the
+        // latest snapshot toward where the hull will be one tick later at its reported speed and heading, exactly
+        // like the on-foot view moves toward `peek`; what the next snapshot disagrees with fades out as a correction.
+        Vector3 hullVelocity;
+
+        void DriveView(WireValue snapshot, float now)
+        {
+            var hull = snapshot["vehicles"][own[16].Int];
+            float heading = hull[9].Float, speed = hull[12].Float;
+            hullVelocity = hull.Count > 12 ? new Vector3(-Mathf.Sin(heading) * speed, 0, -Mathf.Cos(heading) * speed) : Vector3.zero;
+            stepAt = now;
+        }
+
         // The command SendInput would send now, without its side effects, so the view can show it early.
         void PeekStep()
         {
@@ -72,6 +85,8 @@ namespace Trias.Native
         Transform grip;
         string identity, mode, room, weaponName, requestedWeapon;
         float sendAt, pingAt, pingSent, joinedAt, lastPacket, yaw, pitch, tension, hurt, hit, toastUntil;
+        // Critical-hit marker (server headshot flag) and the time of our last elimination made with an echo shot.
+        float criticalMark, echoKillAt = -1;
         int sequence, queuedButtons, lastTick, latency, pingId;
         bool captured, scoreboard;
         string status, toast, spectator, killer;
@@ -530,8 +545,12 @@ namespace Trias.Native
             if (own == null) return;
             bool spawn = previous == null || own[13].Int != previous[13].Int;
             bool mountChange = previous != null && (own[16].Int != previous[16].Int || own[15].Int != previous[15].Int);
-            Vector3 beforeCorrection = predicted.Position;
+            // While driving the view shows the hull between snapshots (see DriveView), so a new snapshot is
+            // compared with what was on screen, not with the previous snapshot.
+            bool wasDriving = previous != null && previous[16].Int >= 0 && own[16].Int == previous[16].Int;
+            Vector3 beforeCorrection = wasDriving ? Stepped(now) : predicted.Position;
             predicted.Read(own);
+            if (own[16].Int >= 0) DriveView(snapshot, now);
             if (spawn || mountChange)
             {
                 commands.Clear();
@@ -681,19 +700,7 @@ namespace Trias.Native
                 }
                 world.SetFlag(i,at,status,heading);
             }
-            foreach (var vehicle in frame["vehicles"].Items)
-            {
-                int index = vehicle[1].Int;
-                if (!vehicles.TryGetValue(index, out var mesh))
-                {
-                    var body = TriasModels.Vehicle(world, vehicle[2].Text == "bastion", vehicle[3].Int, out var gun);
-                    mesh = (body, gun); vehicles[index] = mesh;
-                }
-                mesh.body.gameObject.SetActive(vehicle[5].Int > 0);
-                mesh.body.SetPositionAndRotation(new Vector3(vehicle[7].Float, .05f, vehicle[8].Float),
-                    Quaternion.Euler(0, (vehicle[9].Float + Mathf.PI) * Mathf.Rad2Deg, 0));
-                mesh.gun.rotation = Quaternion.Euler(-vehicle[11].Float * Mathf.Rad2Deg, (vehicle[10].Float + Mathf.PI) * Mathf.Rad2Deg, 0);
-            }
+            SyncVehicles(frame, Time.unscaledTime);
             foreach (var pilot in pilots.Values)
             {
                 int id = pilot.Row[15].Int;
@@ -948,6 +955,13 @@ namespace Trias.Native
                     Material casualtyPaint = body["hordeType"].Text == null ? world.TeamLight[body["team"].Int] : world.Hostile;
                     bool mine = evt["victimId"].Text == identity;
                     bool environment = key == "fall" || key == "plasma";
+                    // Elimination at the kill itself, before the body falls (it used to wait ~0.9 s for the body to settle).
+                    bool killedByUs = evt["attackerId"].Text == identity;
+                    if (!mine && key != "fall" && (own[6].Int > 0 || SpectatorTeam(body["team"].Int) && body["hordeType"].Text == null))
+                    {
+                        effects.Collapse(spot, casualtyTint, killedByUs, killedByUs && now - echoKillAt < .25f, visualEffects);
+                        if (killedByUs) CombatEvent(now, "collapse-fx", evt["victim"].Text, 0, now - echoKillAt < .25f ? "echo" : "");
+                    }
                     if (key != "fall" && (own[6].Int > 0 || mine || SpectatorTeam(body["team"].Int) && body["hordeType"].Text == null))
                     {
                         var corpse = new FallenPilot(world,body,casualtyPaint,casualtyTint,mine);
@@ -975,8 +989,16 @@ namespace Trias.Native
                     break;
             }
             int feedback = -1;
+            bool critical = false;
             if (evt["hits"].Items != null) foreach (var strike in evt["hits"].Items)
             {
+                if (local && strike["headshot"].Bool) critical = true;
+                if (local && strike["eliminated"].Bool && evt["echo"].Int > 0) echoKillAt = now;
+                // Shield depletion shows where it happened, on the struck pilot (not on our own camera).
+                if (strike["shieldBreak"].Bool && strike["id"].Text != identity && strike["id"].Text != null && evt["from"].Count == 3 &&
+                    pilots.TryGetValue(strike["id"].Text, out var shattered) && shattered.Root.gameObject.activeSelf)
+                    effects.ShieldFracture(shattered.Position + Vector3.up * 1.15f, At(evt["from"]), Shield, local, visualEffects);
+                if (local) NoteCombatHit(strike, type, evt["echo"].Int > 0, now);
                 if (local)
                     feedback = Mathf.Max(feedback, strike["eliminated"].Bool ? 3 : strike["shieldBreak"].Bool ? 2 : strike["absorbed"].Int > 0 ? 1 : 0);
                 if (strike["id"].Text == identity && evt["from"].Count == 3)
@@ -993,11 +1015,12 @@ namespace Trias.Native
                     RecordIncoming(At(evt["from"]), damageTint, explosive || broken, now);
                 }
                 if (strike["id"].Text != null && pilots.TryGetValue(strike["id"].Text, out var struck))
-                    struck.React(strike["shieldBreak"].Bool);
+                    struck.React(strike["shieldBreak"].Bool, evt["from"].Count == 3 ? At(evt["from"]) : struck.Position - struck.Root.forward, key);
             }
             if (feedback >= 0)
             {
-                if (hit < .62f || feedback > confirmStyle || feedback >= 2) effects.Confirm(feedback == 1, feedback == 3, feedback == 2);
+                if (hit < .62f || feedback > confirmStyle || feedback >= 2 || critical) effects.Confirm(feedback == 1, feedback == 3, feedback == 2, critical);
+                if (critical) criticalMark = 1;
                 confirmStyle = Mathf.Max(hit > .65f ? confirmStyle : 0, feedback);
                 hit = 1;
             }
@@ -1042,6 +1065,7 @@ namespace Trias.Native
                 if (body.Root.gameObject.activeSelf != visible) body.Root.gameObject.SetActive(visible);
                 if (!body.Step(world,dt)) continue;
                 if (visible) effects.Elimination(body.Landing,body.Tint,visualEffects);
+                NoteEliminationEffect(Time.unscaledTime - body.Born);
                 Destroy(body.Root.gameObject);
                 fallen.RemoveAt(index);
             }
@@ -1058,6 +1082,7 @@ namespace Trias.Native
             tension = Mathf.MoveTowards(tension, 0, dt * 6.7f);
             hurt = Mathf.MoveTowards(hurt, 0, dt * 3.2f);
             hit = Mathf.MoveTowards(hit, 0, dt * 5.7f);
+            criticalMark = Mathf.MoveTowards(criticalMark, 0, dt * 4.2f);
             visor.DamagePulse = hurt;
             visor.DamageColor = damageTint;
             coreFlash = Mathf.MoveTowards(coreFlash, 0, dt * 2.85f);
@@ -1067,6 +1092,7 @@ namespace Trias.Native
             {
                 followedPilot = null;
                 if (!driving && !mounted) PeekStep();
+                else if (driving) { peek = predicted; peek.Position += hullVelocity * Motor.Tick; }
                 else peek = predicted;
                 correction = ViewComposer.FadeCorrection(correction, dt);
                 display = Stepped(now) + correction;
@@ -1093,6 +1119,7 @@ namespace Trias.Native
                     Chase(display + Vector3.up * 1.11f, Quaternion.Euler(0, yaw, 0) * Vector3.forward, 2.1f, .87f);
                 }
             }
+            DrawVehicles(now);
         }
 
         void Chase(Vector3 focus, Vector3 direction, float depth, float rise, bool smooth = true, bool clearCorners = false)

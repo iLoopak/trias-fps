@@ -429,3 +429,117 @@ Přejímka v nativní macOS verzi při 1280 × 720 ověřila všech 135 aktivní
 - Výstřel letí z poslední predikce, která je před zobrazeným okem nanejvýš o jeden vstupní krok (při sprintu ≈ 34 cm). Směr sedí přesně, počátek se liší o tuto rovnoběžnou vzdálenost. Zmenšit ji jde jen vyšší frekvencí vstupu a simulace (serverové rozhodnutí).
 - Nikdo zatím opravu nehrál. Pocit pohodlí, ostrost zaměřovače na displeji a chování monitoru (odezva, overdrive, 120 Hz ProMotion, VRR) nikdo neověřil. Měření proběhlo jen v okně 1600 × 900 na vestavěném 60 Hz displeji M2, ne ve fullscreenu ani na Windows.
 - Ověřena byla jen Relay. Vanta, Meridian a Kordilera (tmavé a světlé prostředí), Combat Echo, vozidla a samotný 30 fps strop zůstávají na playtest. Kód zaměřovače je pro všechny arény stejný.
+
+**Sedmnáctá vlna (snímkování: okno a fullscreen, zátěž stroje, další arény, Combat Echo, vozidla).** Měření a logy jsou v `output/frame-pacing/` (`report.md`, ke každému běhu `frames.log`, snímek po snímku `trace.csv` a stav stroje `machine.log`). MacBook Air M2 (Mac14,2, 8 jader, bez větráku), vestavěný displej 60 Hz, Relay, TDM s boty, sweep 95 s. Počítají se jen snímky s fokusem a první 3 s záznamu se vynechávají. „Zmeškané“ jsou snímky delší než 1,5 × interval obnovení (16,67 ms), u `-trias-fps 30` delší než 1,5 × 33,3 ms.
+- **Výchozí stav:** PR #21 je sloučený v `main`. Tato vlna kód kamery ani zaměřovače nemění, přidává jen diagnostiku. `ViewStabilityCheck` 47/47 PASS, `npm test` 114/114.
+- **Okno proti fullscreenu (klidný stroj, vsync):**
+  - V okně 1600 × 900 bylo 0,73 % zmeškaných snímků (32 z 4406) a 0,34 % (14 z 4106). Kontrola se stejným počtem pixelů jako fullscreen (okno 1470 × 923) měla 1,02 %.
+  - Ve fullscreenu bez rámečku (FullScreenWindow, 1470 × 923, tedy `-trias-window-scale 0.5`) bylo 0,00 % (0 z 4424 a 0 z 3815). V nativním fullscreenu macOS (MaximizedWindow) to bylo 0,07 % a v ExclusiveFullScreen 0,09 % a 0,22 %. Unity tento režim na macOS přijme a hlásí ho, ale zevnitř přehrávače nejde ověřit, jestli se chová jinak než bez rámečku.
+  - GPU má v okně p95 14,4–15,1 ms a p99 15,8–15,9 ms. Ve všech třech fullscreenech má p95 10,3–10,8 ms a p99 10,9–12,5 ms při stejném počtu pixelů.
+  - Zádrhel v okně má vždy stejný tvar: snímek 25,4 ms, hned po něm 7,5 ms, dohromady dvě obnovení. Intervaly mezi voláními present přitom zůstávají ≈ 16,6 ms. Hlavní vlákno tedy čeká na kompozitor oken (WindowServer), který sdílí GPU. V okně je takových dvojic 16–20 na běh, ve fullscreenu žádná. Jednosnímkové zádrhele „present“ z vlny 15 mají stejný původ.
+  - Kontrolou je i fullscreen, který ztratí fokus. Systém ho skládá jako okno a jeho GPU p95 vyskočí z 10 ms na 15–16 ms.
+- **Proč se pozdní běhy vlny 16 zhoršily (ověřeno):** příčinou je cizí zátěž stroje, ne sloučení ani teplota sama.
+  - Cizí zátěž během této vlny: testy jiného projektu (load 37–39) daly v okně 26,1 % zmeškaných snímků. Indexace Spotlightu uprostřed běhu zvedla podíl z 0 % na 47 % za 10 s (celkem 12,45 %).
+  - Řízený pokus se šesti procesy `yes`: v okně 4,47 %, za běhu rostlo z 0,7 % na 29,9 % za 10 s. Bez rámečku 0,15 % ve stejné zátěži a se stejným teplotním stavem.
+  - Teplota: běh bez vsync ohřeje stroj na stav „fair“ (`ProcessInfo.thermalState`) za 60 s ze studeného stavu a za 26 s z teplého. Samotné „fair“ snímky nezpomalilo: čtvrtý běh v řadě měl po celou dobu „fair“ a mediány 3,7–8,4 ms. Zpomalení na 18–21 ms ve třetím běhu přišlo až se zátěží jiných aplikací (load 12–24). Takty GPU nejsou bez `sudo powermetrics` vidět.
+- **Arény (okno, vsync, klidný stroj):** Vanta 0,38 %, Meridian 0,30 % a Kordilera 0,52 % zmeškaných snímků. Zaměřovač má ve všech fázích odchylku i skok 0,0 px a judder kamery při běhu 2,1–2,8 %.
+- **30 fps (`-trias-fps 30`):** Relay, Vanta, Meridian, Kordilera i Combat Echo mají 0,00–0,04 % zmeškaných snímků, žádný snímek bez fokusu a zaměřovač 0,0 px. Tyto běhy jsou platné. Proč dřívější běhy fokus ztratily, nevíme; `trace.csv` teď zapisuje fokus každého snímku. Vsync je při limitu vypnutý, takže možné trhání obrazu nikdo neviděl.
+- **Combat Echo** (`-trias-sweep-echo`, server s `TRIAS_ECHO_RECALL=1`): 6, 8 a 5 výstřelů z ozvěny a 6, 7 a 5 výměn ve třech bězích (lokálně, přes proxy 60 ms ± 15 ms a 30 fps). Zaměřovač má 0,0 px. Výměna je korekce o 7,4–8,3 m, která se podle pravidla nad 1,5 m ukáže hned. Proto je `local_judder` v těchto bězích nadsazený a s jinými běhy nesrovnatelný.
+- **Vozidla** (`-trias-sweep-vehicle`, Meridian): sweep nastoupí a jede plyn, zatáčky a turbo.
+  - Judder kamery je při jízdě 23–27 % (přes proxy 13,6–27,2 %), pěšky při běhu 2–3 %. Poslední poloha ze serveru je před kamerou o 39–45 cm v mediánu a až o ≈ 2 m v p95.
+  - Příčina (z kódu): při řízení klient nepredikuje, takže `predicted` skáče se snímky serveru (30 Hz) a pohyb mezi nimi rozmazává jen útlum korekce (65 ms).
+  - Neopraveno: oprava je samostatné rozhodnutí o prezentaci vozidel (interpolace trupu mezi snímky nebo predikce jízdy), ne vyhlazení navíc.
+- **Nástroje:** `-trias-window`, `-trias-window-scale`, `-trias-frame-trace`, `-trias-sweep-echo`, `-trias-sweep-vehicle` a ve fázích `view` hodnota `cam_judder`. V `tools/playtest` přibyly `machine-log.sh`, `wait-quiet.sh`, `pacing-report.py` a `TRIAS_VIEW_WINDOW` pro `view-run.sh`. Vše je popsané v trias-playtest.
+- **Neplatné nebo vyřazené běhy:**
+  - První dva běhy Combat Echo: chyba sweepu (bez úhybu, a pak příliš málo fází ozvěny).
+  - `bord-load`: ztratil fokus v posledních 30 s, počítá se jen část s fokusem.
+  - `win-a`, `win-d`, `max-a` a `w1470` začaly pod cizí zátěží. Jsou vedené jako zatížené a ve srovnání režimů se nepoužívají.
+
+**Zbývající slabiny.**
+- Build se spouštěl v okně (`BuildTrias` nastavoval `FullScreenMode.Windowed`, 1440 × 810), tedy v nejhůř změřeném režimu; devatenáctá vlna výchozí režim změnila na fullscreen bez rámečku. Na tomto stroji drží PlayerPrefs (`Screenmanager`, `com.TRIAS.TRIAS`) okno 1600 × 900 z dřívějších playtestů a uložené nastavení má před výchozím přednost.
+- Prezentace vozidel (viz výše) potřebuje vlastní změnu a nové měření.
+- Monitor (odezva, overdrive), 120 Hz ProMotion, VRR, Windows a exkluzivní fullscreen na Windows nikdo neměřil. Vestavěný displej M2 má pevných 60 Hz. Pohodlí a dojem plynulosti potvrdí jen hráč.
+
+**Osmnáctá vlna (bojová odezva: zásah, štít, eliminace, zvuk).** Důkazy jsou v `output/combat-satisfaction/` (`report.md`, `combat.csv` každého běhu, záznamy mixu `mix.wav`, snímky `burst/` a kontaktní archy `sheets/` ve tvaru před (`base-1`) a po (`after-3`)). Měřilo se ve vývojovém přehrávači proti Game Feel Labu: štítový, kinetický a pohyblivý terč, pravidla a události ze serveru. Sweep `combat-run.sh` zkouší každou zbraň primárně i alternativně, Lance míří jednou na hlavu a každá zbraň jednou vystřelí z ozvěny. Běhy se střídaly (base-1, after-1, base-2, after-2, after-3). Nikdo zatím nehrál ani neposlouchal; pocit, rozpoznání a vyváženost zvuku zůstávají na playtest.
+- **Audit (výchozí stav, z kódu a běhů):**
+  - Každá zbraň měla na těle stejný zásah, jen jinou barvu a počet částic. Zvuk dopadu zbraně (`<zbraň>-impact`) hrál jen na zdi.
+  - Vyčerpání štítu nemělo u zasaženého pilota žádnou událost, jen zvuk a oblouky v zaměřovači střelce. Archy ukazují stejné jiskry před i po zlomu.
+  - Server posílá `headshot` a násobí poškození 1,5×, klient ho ale vůbec nečetl.
+  - Eliminace: v okamžiku zabití se tělo jen převrhne a fázový rozpad hrál až po dosednutí, v mediánu 900 ms po události (875–1033 ms, 13 eliminací).
+  - Hlas potvrzení (jediný zdroj s prioritami) zahodil 18 ze 105 a 15 z 98 zvuků (≈ 16 %), nejvíc při rychlé palbě Arc.
+  - Rift obarvil všechno do 8,8 m purpurovou na ≈ 0,2 s (výbuch 7,3, ústí 5,6 v jednom sdíleném světle) a zploštil siluety.
+- **Změny (prezentace, autoritativní pravidla beze změny):**
+  - Zásahy na tělo podle zbraně a podle druhu konce ze serveru (`pilot`/`shield`, žádná predikce):
+    - Pulse: jeden těsný kroužek na úder, u trojitého pulzu tři.
+    - Scatter: jedna těžká tlaková deska za celou salvu, odtlačená po směru střely.
+    - Lance: jehla protne cíl na 90 ms a kroužek se sevře do bodu (zmenšen po první iteraci, viz níže).
+    - Arc: malé destičky pokaždé v jiném úhlu.
+    - Rift: skořepina destiček se zhroutí do bodu a po podlaze se rozběhne prstenec. Světlo Riftu má 3,0/3,6 místo 7,3, ústí 2,8/3,4 místo 5,6/6,4.
+    - Štít má navíc modré keramické destičky, zdraví teplou barvu. Zvuk dopadu zbraně zní prostorově u cíle.
+  - Zlom štítu (`ShieldFracture`): u zasaženého pilota se oddělí dvě skořepiny destiček, jedna odtlačená od střelce a jedna zvednutá a pootočená. K tomu krátké modré světlo a pro ostatní hráče prostorový zvuk zlomu. Je to jen tam, kde už teď barva zásahu ukazuje, že štít padl, takže to nepřidává skrytou informaci.
+  - Kritický zásah (`headshot` ze serveru): svislá jehla přes značku zásahu a vysoký akcent 2,6/3,9 kHz na vlastním hlasu.
+  - Eliminace v okamžiku zabití (`Collapse`): tři vrstvy destiček se rozestoupí ve výšce těla a jádro krátce blikne. Eliminace výstřelem z ozvěny přidá sevření fázové skořepiny a zvuk ozvěny. Po dosednutí těla zůstane jen otisk frakce (`Elimination`).
+  - Zvuk: zásahy (tiky) sdílí jeden hlas a slučují se jen v rámci 40 ms (jedna salva). Zlom štítu a eliminace mají vlastní hlas a na 0,22 s ztiší cizí výstřely a podklad arény o ≈ 4 dB.
+- **Výsledek (3 běhy po, 2 před):**
+  - Eliminace je vidět hned při události (16/16, 14/14 a 15/15). Otisk po dosednutí přichází dál po ≈ 900 ms.
+  - Zahozené zvuky potvrzení klesly z ≈ 16 % na 4–6 % (7 ze 112, 4 ze 114, 5 ze 118).
+  - Kritické zásahy jsou vidět i slyšet: 3–4 za běh, akcent je nad 4 kHz o 29 dB nad tím, co právě hraje.
+  - Zlom štítu je u cíle vidět v archu `after-3-scatter-shield-break`. Při každém zabití výstřelem z ozvěny (7 ze 7) se ukázala její varianta.
+  - Zásah na tělo se v mixu zvedá o 4–7 dB (předtím 4–6 dB). Při automatické palbě je v okně před ním předchozí tik a výstřel. Tik už je vysoký (těžiště 9,7 kHz proti 2,2–3,6 kHz výstřelů), takže jeho zvuk se neměnil.
+  - Snímkování: vsync medián 16,67 ms. p95 17,35–17,64 ms po a 17,39–17,42 ms před, GPU mediány kolísají 4,7–8,0 ms mezi běhy stejného buildu. Rozdíl nejde odlišit od šumu. Efekty používají existující pooly (16 prstenců, 24 stop a 20 prostorových hlasů, vrchol 8).
+  - Živý zápas s boty (release, Relay, sweep): žádná výjimka, `local_judder` 11,2 %, zaměřovač 0,0 px.
+- **Iterace a zamítnuté:**
+  - Kroužek Lance měl nejdřív 0,34 m (alt 0,46) a orámoval celý trup. Zmenšen na 0,22/0,30, takže teď rámuje bod zásahu.
+  - Rift po změně dál zabarví samotný cíl na ≈ 5 snímků (částice `rift`). Okolí už nezaplavuje; další snížení je otevřené.
+  - Zvuk tiku se neměnil: širokopásmový „lift“ podceňuje vysoké přechodové zvuky a v pásmu nad 4 kHz je tik zřetelný.
+- **Nástroje:** vývojový build (`TRIAS_NATIVE_DEVELOPMENT=1`), `-trias-lab`, `-trias-combat-drill`, `-trias-combat-burst` a `-trias-audio` (nahrávka mixu). V `tools/playtest` přibyly `combat-run.sh`, `combat-report.py` (výsledky ze serveru podle zbraní, zpoždění eliminace, zahozené zvuky a lift každého druhu události v mixu) a `combat-sheet.sh`.
+
+**Zbývající slabiny a playtest.**
+- Zatím jen měřeno, bez lidí: jestli zásahy, zlom štítu a eliminace působí uspokojivě, jestli jdou zásahy zbraní poznat naslepo, vyváženost zvuku poslechem a čitelnost modré proti teplé barvě (barvoslepost).
+- Reakce soupeře je dál jen pokrčení (sklon 3,2° nebo 7° při zlomu) bez směru zásahu. Rift dál přebarvuje cíl.
+- Smrt (jméno, zbraň, směr, záběr 1,85 s) se v této vlně neměnila. Momentum Chain také ne, ten jen přidává variantu eliminace z ozvěny.
+- Jmenovka pilota bez podkladu se na kinetickém terči kryje s nápisem prostředí („PHASE / TRANSFER“).
+
+**Devatenáctá vlna (navazuje na PR #22: vozidla, reakce soupeře, Rift, výchozí fullscreen).** Důkazy jsou v `output/wave19/` (`report.md`, logy, `trace.csv`, snímky `after-4`, `react-compare.png`, `magenta.py`). Stejný stroj, Meridian pro vozidla, Relay pro snímkování a Game Feel Lab pro boj. Nikdo zatím nehrál.
+- **Kamera vozidla:** klient vozidlo nepredikuje, takže pohled při řízení dřív stál mezi snímky 30 Hz a útlum korekce ho táhl dopředu. Teď jde pohled od posledního snímku k místu, kde bude trup o jeden krok později podle rychlosti a kurzu ze snímku (`DriveView`, stejný princip jako `peek` pěšky). Nesoulad s dalším snímkem se porovná s tím, co bylo na obrazovce, a vybledne jako korekce. Žádná nová data po síti a žádný filtr navíc.
+  - Prokládaně (nový, předchozí, nový build) byl judder kamery při jízdě 5,4–8,9 % a 6,4–9,6 % proti 22,2–27,7 % předtím.
+  - Poslední poloha ze serveru je před kamerou o 4–5 cm v mediánu místo 15–62 cm.
+- **Reakce soupeře:** pokrčení po potvrzeném zásahu má teď směr. Zásah zepředu tělo zakloní, ze strany ho nakloní, Scatter a Rift víc, Arc málo. Bere se maximum, takže rychlá palba se nesčítá do zakopnutí. Poloha, kolize ani míření se nemění. Na 20 m je rozdíl v archu (`react-compare.png`) sotva vidět; posoudí ho jen hráč zblízka.
+- **Rift:** méně a kratší částice výbuchu (22/34 místo 44/62, život 0,55). Podíl výrazně purpurových pixelů kolem zaměřovače po zásahu Riftem: předtím 25–27 % po celých 8 snímků; po slabším světle (vlna 18) 32 → 6 % za 5 snímků; teď 21 → 5 %. Při zabití Riftem 2 % místo 21 %.
+- **Výchozí režim okna:** `BuildTrias` teď nastavuje fullscreen bez rámečku v nativním rozlišení. Přepnutí do okna zůstává (Cmd+F / Alt+Enter, `allowFullscreenSwitch`), a kdo má režim uložený v PlayerPrefs, dostane ten.
+  - Nativně (2940 × 1846, ≈ 3,8× pixelů okna) bylo 0,09 % a 0,20 % zmeškaných obnovení. Okno mělo 0,69 % a fullscreen v polovičním rozlišení 0,05 %.
+  - GPU má v nativním rozlišení p95 15,2–15,3 ms a p99 17,3–17,5 ms, tedy těsně u rozpočtu 16,7 ms. V těžších scénách nebo na slabším Macu může fullscreen v nativním rozlišení zmeškávat víc; volba rozlišení ve hře by to vyřešila.
+- **Boj v labu (after-4):** okamžitá eliminace 17/17, zahozené zvuky potvrzení 4 ze 126. Snímkování je v šumu (p95 17,60 ms proti 17,47 ms v after-3), žádná výjimka v žádném běhu. `ViewStabilityCheck` 47/47.
+
+**Zbývající slabiny.**
+- Vzdálená vozidla ostatních hráčů se dál vykreslují přímo ze snímků 30 Hz (`SyncWorld`), stejně jako dřív vlastní kamera; zasloužila by stejný posun. Řeší vlna 20, která navíc zjistila, že skokově se kreslil i vlastní trup.
+- Dál platí playtest bod z vlny 18 (pocit, rozpoznání, poslech). Volba rozlišení a režimu v menu chybí (doplněno ve vlně 20).
+
+**Dvacátá vlna (navazuje na PR #22: vozidla ostatních, vlastní trup, volba zobrazení).** Důkazy jsou v `output/wave20/` (`report.md`, logy, `trace.csv`, snímky `display/` a `pause/`). Stejný stroj, Meridian (`basin`) s boty, kteří sami jezdí. Dvě prokládané série po čtyřech bězích (nový, základ, základ, nový a pak obráceně). Základ je stejný build s `-trias-hull-snapshots`, tedy kreslení trupů přímo ze snímků jako ve vlně 19. Nikdo zatím nehrál.
+- **Vozidla ostatních hráčů** se teď pohybují stejně jako vzdálení piloti (`HullArt`, `TriasClient.Vehicles.cs`). Každý snímek začne úsek od místa, kde byl trup naposledy vykreslen, k novému snímku, a to po dobu naměřeného rozestupu paketů. Opožděný snímek se překlene nejvýš 45 ms podle kurzu a rychlosti ze snímku. Server o ničem z toho neví a nic se neposílá navíc.
+  - Judder jízdy cizích trupů (změna zobrazené rychlosti z obrázku na obrázek vůči rychlosti na serveru, nad 3 m/s) klesl ze 176–199 % na 13,6–15,7 %. Dřív trup v 60 fps střídavě jel a stál.
+- **Vlastní trup** se ve vlně 19 dál kreslil skokově ze snímků, i když se chase kamera už posouvala plynule; vlna 19 to neměřila. Teď dostane přesně stejný posun od snímku jako pohled a zatáčí rychlostí z posledních dvou snímků na stejných hodinách kroku, takže v záběru drží pevně.
+  - Posun trupu v záběru z obrázku na obrázek (p95): rovně 0,8–2,3 cm proti 16,7–36,5 cm, v zatáčce 3,3–8,0 cm proti 21,2–37,6 cm, s turbem 1,5–3,8 cm proti 22,3–47,7 cm. Maximum 4–5 m je v obou variantách stejné; jde o nástup a o kameru, která se zkrátí o zeď.
+  - Judder kamery při jízdě vyšel v nových bězích v průměru o 3–7 bodů výš (rovně 7,5–15,0 % proti 4,1–9,9 %, s turbem 11,7–23,1 % proti 9,4–17,1 %). Kamera ale na kreslení trupu nezávisí: trupy nemají kolidery (`TriasWorld` je maže) a `local_judder` počítaný jen z polohy oka vyšel ve stejných bězích taky výš (20,0–26,4 % proti 13,4–23,0 %). Rozdíl tedy beru jako rozptyl mezi běhy, ne jako výsledek; jednotlivá 10s okna jednoho běhu kolísají mezi 3 a 35 %.
+  - Snímkování bez rozdílu: zmeškaná obnovení 0,29–0,70 % (nový) proti 0,17–0,19 % (základ) v první sérii, kde nové běhy začínaly při vyšší zátěži, a 0,32–0,39 % proti 0,36–0,41 % v obrácené druhé sérii. Všechna zmeškaná obnovení byla třídy `present`, tedy práce snímku se do intervalu vešla.
+- **Volba zobrazení** je v pauze i v nastavení lobby (`TriasClient.Display.cs`): Okno / Celá obrazovka (bez rámečku) a čtyři stupně rozlišení: 100, 83, 67 a 50 % displeje, v okně nejvýš 90 %, aby se vešel titulek. Volbu si pamatuje Unity ve vlastních PlayerPrefs. `-trias-display-cycle` prošel v lobby i v pauze všech osm kombinací a obrazovka pokaždé hlásila přesně požadovaný režim a velikost (např. 1470 × 924 FullScreenWindow, 2646 × 1662 Windowed). Nižší stupně řeší těsnou rezervu GPU v nativním rozlišení z vlny 19, ale jejich snímkování jsem zvlášť neměřil, kromě polovičního rozlišení z vlny 19 (0,05 %).
+- **Oprava lobby:** řádek Týmové rádio v nastavení lobby se překrýval s nadpisem Pokročilé připojení. Blok připojení je teď o 28 px níž.
+- Neplatný pokus: první série běžela s `TRIAS_VIEW_ARENA=meridian` (Meridian má id `basin`). Zastavil jsem ji dřív, než první běh začal, a nic z ní se nepočítá.
+- `ViewStabilityCheck` 47/47, `npm test` 114/114, žádná výjimka v žádném běhu.
+
+**Zbývající slabiny.**
+- Judder kamery při jízdě kolísá mezi běhy 4–23 %; malou změnu kamery vozidla tímhle měřením nepoznáme. Potřeboval by delší nebo deterministickou trasu.
+- Jak trupy působí na oko, jak se ovládá výběr rozlišení a jak vypadá zvětšený obraz z nižšího stupně, posoudí jen hráč. Dál platí playtest bod z vlny 18 (pocit, rozpoznání, poslech). Podklady a postup pro hráče připravila vlna 21.
+
+**Dvacátá první vlna (podklady k tomu, co musí posoudit hráč: trupy, výběr rozlišení, zvětšený obraz).** Důkazy jsou v `output/wave21/` (`report.md`, `pace/`, `hull/sheets/`, `ui/`, `view/`). Stejný stroj (MacBook Air M2, 60 Hz), build z této vlny. Tato vlna nemění hru, jen diagnostiku: `-trias-burst` zachytává i fáze jízdy a `-trias-display-cycle` umí s `-trias-display-view` projít stupně přímo v zápase bez pauzy. Hráčský dojem nic z toho nenahrazuje; nikdo zatím nehrál.
+- **Snímkování podle stupně rozlišení** (Relay, Celá obrazovka bez rámečku, 75 s, prokládaně 100 → 50 % a zpět, plus dvojice 100/50 navíc). Zmeškaná obnovení 60 Hz: 100 % 0,03 a 0,03 %, 83 % 0,17 a 0,24 %, 67 % 0,06 a 0,11 %, 50 % 0,06, 0,09 a 0,19 %. Medián GPU 12,3 / 11,5–11,9 / 11,5–11,6 / 8,3–8,5 ms, p99 prezentace 18,3–19,0 ms na všech stupních. Na tomto stroji tedy nižší stupeň snímkování ani nezlepšil, ani nezhoršil; v nativním rozlišení vyšlo méně zmeškaných obnovení než ve vlně 19 (0,09 a 0,20 %), což je rozptyl mezi sezeními. Neplatný běh: `s100-a` ztratil po 25 s fokus (2 696 snímků bez fokusu) a nepočítá se.
+- **Trup ve snímcích** (Meridian, poloviční rozlišení, 8 po sobě jdoucích snímků z každé fáze jízdy). Archy `hull/sheets/hull-*.png` mají nahoře nový stav a dole kreslení ze snímků (`-trias-hull-snapshots`). Nahoře stojí trup ve všech čtyřech snímcích na stejném místě obrazu, dole poskočí zhruba o 50 px a pak stojí. Posun trupu v záběru (p95) 2,9 / 8,9 / 3,4 cm (rovně / zatáčka / turbo) proti 18,4 / 21,3 / 20,6 cm, judder trupu 4–6 % proti 48–58 %; stejný obraz jako ve vlně 20. Čtení snímků zpět samo zpomaluje: v novém běhu mělo 3–5 z 8 snímků 33 ms (v `.txt` u každé fáze), takže archy ukazují polohu, ne plynulost.
+- **Zvětšený obraz.** Skutečný výstup displeje zachytit nešlo: proces, ze kterého běží měření, nemá oprávnění k nahrávání obrazovky (`screencapture`: „could not create image from display“) a bezpečnostní nastavení jsem neměnil. Zachycené snímky jsou vnitřní buffer hry; zvětšení na 2940 × 1846 jsem proto jen přiblížil přes ffmpeg (bilineárně a Lanczos), což nemusí odpovídat tomu, jak obraz škáluje macOS. Statický text nastavení lobby proti nativnímu (SSIM, bilineárně): 83 % 0,966, 67 % 0,957, 50 % 0,931 (PSNR 26,5 / 24,6 / 22,3 dB). `ui/zoom-ui-100-vs-50.png` ukazuje třikrát zvětšený text: na 50 % má měkčí hrany. Porovnání scény a HUD v zápase je neplatné, protože mezi stupni boti pilota zabili a ten se objevil jinde (jiná scéna i munice).
+- **Rozvržení:** menu a HUD se škálují s rozlišením, na všech osmi kombinacích se pauza i lobby vejdou celé (snímky vlny 20).
+
+**Co má posoudit hráč** (nejlépe na MacBooku i na Windows, každý bod pár minut):
+1. Meridian, nasednout do vozidla: jízda rovně, prudká zatáčka, turbo. Drží trup v záběru klidně? Nepřetáčí se na konci zatáčky, neplave proti kameře?
+2. Vozidla botů pozorovat stojící i za jízdy: jedou plynule, nezaškubnou se při výpadku paketu, nezastaví se o kus za zdí?
+3. Esc → Zobrazení: přepnout Okno a Celá obrazovka, projít šipkami všechny stupně. Je jasné, že „<“ rozlišení snižuje a „>“ zvyšuje? Vejde se okno i s titulkem? Zůstane volba po restartu hry?
+4. Na 67 a 50 % proti 100 %: je čitelný HUD a text v menu, jsou vidět vzdálení soupeři, je obraz ostrý tak, aby se dal hrát?
+5. Případně externí monitor nebo ProMotion: sedí nabízená rozlišení k displeji, na kterém hra běží?

@@ -86,12 +86,18 @@ namespace Trias.Preview
             PlayerSettings.productName = "TRIAS";
             PlayerSettings.defaultScreenWidth = 1440;
             PlayerSettings.defaultScreenHeight = 810;
-            PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+            // Borderless fullscreen by default: the window compositor costs windowed play 0.3-1.0 % missed 60 Hz
+            // refreshes on an M2 against 0.05-0.20 % in fullscreen, also at native resolution (ART-DIRECTION, waves
+            // 17 and 19). The default size is used when a player switches to a window (allowFullscreenSwitch).
+            PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;
+            PlayerSettings.defaultIsNativeResolution = true;
             PlayerSettings.resizableWindow = true;
             AssetDatabase.SaveAssets();
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
                 scenes = new[] { Scene, BuildRelay.Scene }, target = target, locationPathName = output,
+                // TRIAS_NATIVE_DEVELOPMENT=1 builds a development player (Game Feel Lab, combat lab); never for release.
+                options = Environment.GetEnvironmentVariable("TRIAS_NATIVE_DEVELOPMENT") == "1" ? BuildOptions.Development : BuildOptions.None,
             });
             if (report.summary.result != BuildResult.Succeeded)
                 throw new InvalidOperationException("TRIAS build failed: " + report.summary.result);

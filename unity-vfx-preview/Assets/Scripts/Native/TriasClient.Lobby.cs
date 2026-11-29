@@ -358,19 +358,20 @@ namespace Trias.Native
             CornerPanel(new Rect(x,y+111,690,528),Amber);
             hudText.Draw(new Rect(x+21,y+123,630,37),"Nastavení",heading);
             DrawFeelOptions(new Rect(x+22,y+177,440,34));
+            DisplayOptions(new Rect(x+480,y+201,190,34),true);
             if (LobbyButton("radio.test",new Rect(x+480,y+413,179,30),"Vyzkoušet rádio",false))
                 PreviewBotRadio();
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
-            if (LobbyButton("invite.install",new Rect(x+278,y+570,383,42),"Povolit klikací pozvánky",false))
+            if (LobbyButton("invite.install",new Rect(x+278,y+577,383,42),"Povolit klikací pozvánky",false))
                 RegisterWindowsInvites();
-            hudText.Draw(new Rect(x+22,y+612,635,19),status,caption);
+            hudText.Draw(new Rect(x+22,y+619,635,19),status,caption);
 #endif
-            hudText.Draw(new Rect(x+21,y+452,630,34),"Pokročilé připojení",heading);
-            hudText.Draw(new Rect(x+22,y+482,420,22),"Adresa herního serveru",caption);
-            hudText.Draw(new Rect(x+460,y+482,190,22),"Přezdívka",caption);
-            serverAddress = LobbyField("field.server",new Rect(x+22,y+507,422,34),serverAddress,160);
-            nickname = LobbyField("field.player",new Rect(x+460,y+507,207,34),nickname,18);
-            if (LobbyButton("back",new Rect(x+22,y+570,206,42),"Hotovo",true)) CloseLobbySettings();
+            hudText.Draw(new Rect(x+21,y+480,630,34),"Pokročilé připojení",heading);
+            hudText.Draw(new Rect(x+22,y+508,420,22),"Adresa herního serveru",caption);
+            hudText.Draw(new Rect(x+460,y+508,190,22),"Přezdívka",caption);
+            serverAddress = LobbyField("field.server",new Rect(x+22,y+531,422,34),serverAddress,160);
+            nickname = LobbyField("field.player",new Rect(x+460,y+531,207,34),nickname,18);
+            if (LobbyButton("back",new Rect(x+22,y+577,206,42),"Hotovo",true)) CloseLobbySettings();
         }
 
         void CloseLobbySettings()

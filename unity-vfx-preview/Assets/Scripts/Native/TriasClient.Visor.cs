@@ -157,6 +157,14 @@ namespace Trias.Native
                     Stroke(centerPoint + arm * (11 + drift), centerPoint + arm * (22 + drift), 2.4f, response);
                 }
                 if (confirmStyle == 3) Arc(centerPoint, 32, 15, 330, response, 1.3f, 22);
+                // Critical (server headshot): a short vertical needle through the marker, in chalk.
+                if (criticalMark > 0)
+                {
+                    var needle = Chalk; needle.a = Mathf.Clamp01(criticalMark * 2);
+                    float reach = 30 + (1 - criticalMark) * 6;
+                    Stroke(centerPoint + Vector2.up * 7, centerPoint + Vector2.up * reach, 2, needle);
+                    Stroke(centerPoint - Vector2.up * 7, centerPoint - Vector2.up * reach, 2, needle);
+                }
                 if (confirmStyle == 2)
                     for (int i = 0; i < 4; i++)
                         Arc(centerPoint, 25 + drift, i * 90 + 19, 35, response, 1.6f, 4);

@@ -63,7 +63,7 @@ namespace Trias.Native
         string currentMotion;
         bool alternateImpulse;
         int impulse;
-        float weaponKick, flinch, stance = 1, yLean, zLean, previousTick;
+        float weaponKick, flinch, flinchRoll, stance = 1, yLean, zLean, previousTick;
         float gait, paceShown, reloadPose, reloadSpan, impactPose, turnPose, gaitYaw, frameSpan = .043f;
         WeaponHandling.Pose handlingPose;
         readonly Dictionary<string, Transform> guns = new Dictionary<string, Transform>();
@@ -148,7 +148,7 @@ namespace Trias.Native
             {
                 Position = pos; Yaw = yaw;
                 Spawn = player[13].Int;
-                impactPose = reloadPose = gait = paceShown = yLean = zLean = turnPose = gaitYaw = weaponKick = flinch = 0;
+                impactPose = reloadPose = gait = paceShown = yLean = zLean = turnPose = gaitYaw = weaponKick = flinch = flinchRoll = 0;
                 currentMotion = null;
                 stance = (player[2].Int & 16) != 0 ? .65f : 1;
             }
@@ -238,8 +238,9 @@ namespace Trias.Native
             zLean = Mathf.Lerp(zLean, Mathf.Clamp(-lateral.x * (dodge ? 1.6f : .62f), -18, 18), blend);
             yLean = Mathf.Lerp(yLean, Mathf.Clamp(lateral.z * .6f - row[22].Float * .43f, -11, 11), blend);
             flinch *= Mathf.Exp(-dt * 21);
+            flinchRoll *= Mathf.Exp(-dt * 21);
             turnPose *= Mathf.Exp(-dt * 9);
-            body.localRotation = Quaternion.Euler(yLean - flinch + 8 * impactPose, turnPose, zLean);
+            body.localRotation = Quaternion.Euler(yLean - flinch + 8 * impactPose, turnPose, zLean + flinchRoll);
             float pace = new Vector2(row[21].Float,row[23].Float).magnitude;
             paceShown = Mathf.Lerp(paceShown, pace, 1 - Mathf.Exp(-dt * 20));
             bool running = paceShown > (currentMotion == "run" ? .40f : .68f);
@@ -310,7 +311,20 @@ namespace Trias.Native
             impulse++;
             weaponKick = key switch { "rift" => 11, "scatter" => 12, "arc" => 4, "lance" => 7, _ => 6 };
         }
-        internal void React(bool shieldBreak) => flinch = Mathf.Max(flinch, shieldBreak ? 7 : 3.2f);
+        // Cosmetic acknowledgement of a confirmed hit: the upper body gives way from the shot's direction (back for
+        // a hit from the front, sideways for one from the side). Heavier instruments push further; Arc's rapid hits
+        // stay small. Each hit sets the pose to the larger of the current and the new one, so sustained fire never
+        // stacks into a stagger. Position, collision and aim are untouched.
+        internal void React(bool shieldBreak, Vector3 from, string weapon)
+        {
+            float weight = weapon switch { "scatter" => 1.35f, "lance" => 1.2f, "rift" or "grenade" => 1.5f, "arc" => .45f, _ => .8f };
+            float amount = (shieldBreak ? 7 : 3.2f) * (shieldBreak ? 1 : weight);
+            Vector3 push = Root.InverseTransformDirection(Vector3.ProjectOnPlane(Position - from, Vector3.up).normalized);
+            if (push.sqrMagnitude < .01f) push = Vector3.back;
+            flinch = Mathf.Max(flinch, amount * Mathf.Max(.35f, -push.z));
+            float roll = -push.x * amount * .8f;
+            if (Mathf.Abs(roll) > Mathf.Abs(flinchRoll)) flinchRoll = roll;
+        }
 
         internal void BoostPose(MotionCue motion)
         {
@@ -327,6 +341,7 @@ namespace Trias.Native
         internal readonly bool Visible;
         internal Vector3 Landing => feet;
         internal readonly bool Local,HordeEnemy;
+        internal readonly float Born = Time.unscaledTime;
         internal readonly int Team;
         Vector3 feet, velocity;
         readonly float yaw;
